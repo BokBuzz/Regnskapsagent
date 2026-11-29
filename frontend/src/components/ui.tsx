@@ -24,8 +24,41 @@ export function Notice({ kind = "info", children }: { kind?: "info" | "warn" | "
   );
 }
 
-export function Amount({ ore, className = "" }: { ore: number; className?: string }) {
-  return <span className={`num ${ore < 0 ? "neg" : ""} ${className}`}>{formatOre(ore)}</span>;
+/**
+ * Beløp i øre, alltid med tabulære tall og minus i rødt.
+ * Uten `size` oppfører den seg som før (arver størrelse). `kr` legger til valuta.
+ */
+export function Amount({ ore, className = "", size, kr = false, signed = true }: {
+  ore: number;
+  className?: string;
+  size?: "sm" | "md" | "lg" | "xl";
+  kr?: boolean;
+  /** false: vis absoluttverdi uten rød farge (for beløp som allerede er forklart i teksten) */
+  signed?: boolean;
+}) {
+  const value = signed ? ore : Math.abs(ore);
+  const base = size ? `amt ${size}` : "num";
+  return (
+    <span className={`${base} ${value < 0 ? "neg" : ""} ${className}`.trim()}>
+      {formatOre(value)}{kr && <span className="cur">kr</span>}
+    </span>
+  );
+}
+
+export type Tone = "neutral" | "info" | "ai" | "warn" | "ok" | "danger";
+
+/** Statusmerke med fast betydning per farge. Teksten bærer alltid betydningen, fargen forsterker. */
+export function StatusBadge({ tone = "neutral", icon, outline = false, children }: {
+  tone?: Tone;
+  icon?: ReactNode;
+  outline?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <span className={`status ${tone} ${icon ? "has-icon" : ""} ${outline ? "outline" : ""}`.trim()}>
+      {icon}{children}
+    </span>
+  );
 }
 
 export function Loading({ rows = 3 }: { rows?: number }) {
@@ -98,11 +131,28 @@ export function YearSelect({ year, onChange }: { year: number; onChange: (y: num
   const now = new Date().getFullYear();
   return (
     <select aria-label="År" value={year} onChange={(e) => onChange(Number(e.target.value))}
-      className="mono" style={{ width: "auto", minHeight: 42, padding: "6px 12px", fontSize: "0.85rem" }}>
+      className="num" style={{ width: "auto", minHeight: 42, padding: "6px 12px", fontSize: "0.85rem" }}>
       {[0, 1, 2].map((d) => <option key={now - d} value={now - d}>{now - d}</option>)}
     </select>
   );
 }
+
+/** Statusene i appen, samlet ett sted så samme tilstand alltid ser lik ut. */
+export const STATUS_TONE: Record<string, Tone> = {
+  pending: "info",
+  needs_manual: "warn",
+  approved: "ok",
+  posted: "ok",
+  rejected: "neutral",
+  received: "neutral",
+  extracted: "ai",
+  proposed: "ai",
+  draft: "neutral",
+  reversed: "neutral",
+  matched: "ok",
+  suggested: "ai",
+  missing_document: "danger",
+};
 
 export const STATUS_LABEL: Record<string, string> = {
   pending: "Klar til kontroll",

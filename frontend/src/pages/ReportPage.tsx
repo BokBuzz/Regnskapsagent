@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { CheckCircle2, PieChart, Receipt, TrendingDown, TrendingUp, Wallet } from "lucide-react";
-import { Amount, EmptyState, ErrorBox, Loading, PageHead, YearSelect } from "../components/ui";
+import { BookCheck, CheckCircle2, PieChart, Receipt, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { DataTable } from "../components/DataTable";
+import { Amount, EmptyState, ErrorBox, Loading, PageHead, StatusBadge, YearSelect } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { useLoad } from "../lib/useLoad";
 
@@ -29,6 +30,11 @@ export default function ReportPage() {
   return (
     <div className="stack">
       <PageHead eyebrow={`Regnskapsåret ${year}`} title={<>Året <em>så langt</em></>} action={<YearSelect year={year} onChange={setYear} />} />
+      <nav className="links" aria-label="Regnskap">
+        <Link className="button" to={`/c/${cid}/bilag`}><BookCheck size={16} /> Bokførte bilag</Link>
+        <Link className="button" to={`/c/${cid}/mva`}><Receipt size={16} /> MVA-melding</Link>
+        <Link className="button" to={`/c/${cid}/lonn`}><Wallet size={16} /> Lønn</Link>
+      </nav>
       <ErrorBox error={error} />
       {loading ? (
         <Loading rows={2} />
@@ -56,35 +62,34 @@ export default function ReportPage() {
               <div className="label"><Receipt size={14} /> {vat >= 0 ? "MVA å betale" : "MVA til gode"} · se MVA-melding</div>
               <div className="value"><Amount ore={Math.abs(vat)} /></div>
             </Link>
-            <Link className="tile" style={{ gridColumn: "1 / -1", textDecoration: "none", color: "inherit" }} to={`/c/${cid}/lonn`}>
-              <div className="label"><Wallet size={14} /> Lønn · ansatte, lønnskjøring og skattetrekk</div>
-              <div className="value">Kjør lønn →</div>
-            </Link>
           </div>
           <section className="card stack" style={{ padding: 0 }}>
             <div className="spread" style={{ padding: "16px 18px 0" }}>
               <h2>Saldo<em>balanse</em></h2>
-              {data.total_ore === 0 && <span className="badge ok"><CheckCircle2 size={13} /> I balanse</span>}
+              {data.total_ore === 0
+                ? <StatusBadge tone="ok" icon={<CheckCircle2 size={13} />}>I balanse</StatusBadge>
+                : <StatusBadge tone="danger">Ikke i balanse</StatusBadge>}
             </div>
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr><th>Konto</th><th className="right">Saldo</th></tr>
-                </thead>
-                <tbody>
-                  {data.accounts.map((a) => (
-                    <tr key={a.account}>
-                      <td><span className="acc-no">{a.account}</span>{a.name}</td>
-                      <td className="right"><Amount ore={a.balance_ore} /></td>
-                    </tr>
-                  ))}
-                  <tr className="total">
-                    <td>Sum (skal være 0)</td>
-                    <td className="right"><Amount ore={data.total_ore} /></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              caption={`Saldobalanse ${year}`}
+              rows={data.accounts}
+              rowKey={(a) => a.account}
+              initialSort={{ key: "account", dir: "asc" }}
+              columns={[
+                { key: "account", header: "Konto", width: "90px", mobile: "meta", sortValue: (a) => a.account,
+                  render: (a) => <span className="num muted">{a.account}</span> },
+                { key: "name", header: "Navn", mobile: "primary", sortValue: (a) => a.name, render: (a) => a.name },
+                { key: "balance", header: "Saldo", align: "right", mobile: "right", sortValue: (a) => a.balance_ore,
+                  render: (a) => <Amount ore={a.balance_ore} /> },
+              ]}
+              footer={
+                <tr>
+                  <td data-hide-mobile />
+                  <td className="primary-cell">Sum (skal være 0)</td>
+                  <td className="right"><Amount ore={data.total_ore} /></td>
+                </tr>
+              }
+            />
           </section>
         </>
       )}

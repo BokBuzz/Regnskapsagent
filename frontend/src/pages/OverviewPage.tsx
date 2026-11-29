@@ -1,0 +1,158 @@
+import { Link, useParams } from "react-router-dom";
+import { CalendarClock, Camera, FileUp, Info, PartyPopper } from "lucide-react";
+import { Amount, ErrorBox, PageHead, StatusBadge, type Tone } from "../components/ui";
+import { MonthChart } from "../components/MonthChart";
+import type { Overview } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { formatDate, formatDateLong, monthShort } from "../lib/money";
+import { useLoad } from "../lib/useLoad";
+
+/**
+ * Oversikt for eieren: hva som er trygt å bruke, hva som venter, frister og året så langt.
+ * Bare lesing. Tallene kommer fra hovedboken via /overview.
+ */
+export default function OverviewPage() {
+  const { cid = "" } = useParams();
+  const { api } = useAuth();
+  const { data, error, loading } = useLoad(() => api.overview(cid), [api, cid]);
+
+  return (
+    <div className="stack">
+      <PageHead eyebrow={data ? `Per ${formatDateLong(data.as_of)}` : "Oversikt"} title={<>Status <em>i dag</em></>} />
+      <ErrorBox error={error} />
+      {loading || !data ? <OverviewSkeleton /> : <OverviewBody cid={cid} d={data} />}
+    </div>
+  );
+}
+
+function OverviewSkeleton() {
+  return (
+    <div className="ov-grid" aria-busy="true" aria-label="Laster">
+      <div className="skeleton" style={{ height: 320 }} />
+      <div className="stack-sm">
+        <div className="skeleton" style={{ height: 150 }} />
+        <div className="skeleton" style={{ height: 150 }} />
+      </div>
+    </div>
+  );
+}
+
+function OverviewBody({ cid, d }: { cid: string; d: Overview }) {
+  const s = d.safe_to_spend;
+  const shown = s.reserves.filter((r) => r.amount_ore > 0);
+  const total = Math.max(1, Math.max(0, s.available_ore) + s.reserved_ore);
+  const empty = s.cash_ore === 0 && s.reserved_ore === 0 && d.year.income_ore === 0 && d.year.costs_ore === 0;
+
+  return (
+    <div className="ov-grid">
+      <section className="sts" aria-labelledby="sts-title">
+        <div>
+          <div id="sts-title" className="eyebrow">Trygt å bruke</div>
+          <div style={{ marginTop: 10 }}><Amount ore={s.available_ore} size="xl" kr /></div>
+          <div className="of" style={{ marginTop: 8 }}>
+            av <Amount ore={s.cash_ore} kr /> på konto, etter at {shown.length ? "det som tilhører andre" : "ingenting"} er satt av.
+          </div>
+        </div>
+        <div className="sts-bar" role="img"
+          aria-label={`${Math.round((Math.max(0, s.available_ore) / total) * 100)} prosent er trygt å bruke`}>
+          {s.available_ore > 0 && <span className="free" style={{ width: `${(s.available_ore / total) * 100}%` }} />}
+          {s.reserved_ore > 0 && <span className="res" style={{ width: `${(s.reserved_ore / total) * 100}%` }} />}
+        </div>
+        <div className="sts-list">
+          <div className="r"><span>På bankkonto</span><Amount ore={s.cash_ore} /></div>
+          {shown.map((r) => (
+            <div className="r" key={r.key}>
+              <span>− {r.label}</span>
+              <Amount ore={r.amount_ore} signed={false} />
+            </div>
+          ))}
+          <div className="r total"><span>Trygt å bruke</span><Amount ore={s.available_ore} /></div>
+        </div>
+        <p className="sts-note">
+          <Info size={13} style={{ verticalAlign: "-2px", marginRight: 4 }} aria-hidden />
+          Skatten er et anslag ({(s.tax_rate_bp / 100).toLocaleString("nb-NO")} % av resultatet hittil i år
+          {d.org_form === "ENK" ? ", inkludert trygdeavgift og trinnskatt grovt regnet" : ""}). Ikke en skatteberegning.
+          {s.vat_receivable_ore > 0 && <> Du har <Amount ore={s.vat_receivable_ore} kr /> MVA til gode, som ikke er regnet med.</>}
+          {s.available_ore < 0 && <> Du har satt av mer enn du har på konto.</>}
+        </p>
+      </section>
+
+      <div className="stack">
+        <section className="card stack-sm">
+          <div className="section-title"><h2>Venter <em>på deg</em></h2></div>
+          <Tasks cid={cid} t={d.tasks} />
+        </section>
+        <section className="card">
+          <div className="section-title"><h2>Neste <em>frister</em></h2></div>
+          {d.deadlines.length === 0 ? (
+            <p className="muted" style={{ paddingTop: 8 }}>Ingen frister de neste månedene.</p>
+          ) : d.deadlines.map((x) => <Deadline key={x.kind} cid={cid} x={x} />)}
+        </section>
+      </div>
+
+      <section className="card stack span-2">
+        <div className="section-title">
+          <h2>Året <em>så langt</em></h2>
+          <Link className="muted small" to={`/c/${cid}/rapport`}>Saldobalanse</Link>
+        </div>
+        {empty ? (
+          <div className="row muted" style={{ gap: 10 }}>
+            <PartyPopper size={18} aria-hidden /> Ingen bokføringer ennå i {d.year.year}. Last opp første kvittering for å komme i gang.
+          </div>
+        ) : (
+          <>
+            <div className="tiles year-tiles">
+              <div className="tile"><div className="label">Inntekter</div><div className="value"><Amount ore={d.year.income_ore} /></div></div>
+              <div className="tile"><div className="label">Kostnader</div><div className="value"><Amount ore={d.year.costs_ore} /></div></div>
+              <div className="tile"><div className="label">Resultat</div><div className="value"><Amount ore={d.year.result_ore} /></div></div>
+            </div>
+            <MonthChart months={d.year.months} year={d.year.year} />
+          </>
+        )}
+        <div className="quick">
+          <Link className="button primary" to={`/c/${cid}/opplasting`}><Camera size={18} /> Nytt bilag</Link>
+          <Link className="button" to={`/c/${cid}/bank`}><FileUp size={18} /> Importer kontoutskrift</Link>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Tasks({ cid, t }: { cid: string; t: Overview["tasks"] }) {
+  const items: { n: number; label: string; to: string; tone: Tone }[] = [
+    { n: t.to_review, label: "Til kontroll", to: "innboks", tone: "info" },
+    { n: t.needs_manual, label: "Må fylles ut", to: "innboks", tone: "warn" },
+    { n: t.bank_matches, label: "Koblinger å bekrefte", to: "bank", tone: "ai" },
+    { n: t.missing_documents, label: "Mangler bilag", to: "bank", tone: "danger" },
+  ];
+  if (items.every((i) => i.n === 0)) {
+    return <div className="row" style={{ gap: 10, paddingTop: 6 }}><StatusBadge tone="ok">Alt er à jour</StatusBadge></div>;
+  }
+  return (
+    <div className="task-grid">
+      {items.map((i) => (
+        <Link key={i.label} className={`task ${i.n === 0 ? "zero" : ""}`} to={`/c/${cid}/${i.to}`}>
+          <span className="n">{i.n}</span>
+          <StatusBadge tone={i.n === 0 ? "neutral" : i.tone}>{i.label}</StatusBadge>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+function Deadline({ cid, x }: { cid: string; x: Overview["deadlines"][number] }) {
+  const [, m, day] = x.due.split("-").map(Number);
+  const tone: Tone = x.days_left <= 7 ? "danger" : x.days_left <= 21 ? "warn" : "neutral";
+  const when = x.days_left === 0 ? "i dag" : x.days_left === 1 ? "i morgen" : `om ${x.days_left} dager`;
+  const to = x.kind === "vat_return" ? `/c/${cid}/mva` : `/c/${cid}/lonn`;
+  return (
+    <Link className="deadline" to={to} style={{ textDecoration: "none", color: "inherit" }}>
+      <span className="cal-chip" aria-hidden><span className="m">{monthShort(m)}</span><span className="d">{day}</span></span>
+      <span className="grow">
+        <span style={{ display: "block", fontWeight: 650 }}>{x.title}</span>
+        <span className="muted small">{x.detail} · frist {formatDate(x.due)}</span>
+      </span>
+      <StatusBadge tone={tone} icon={<CalendarClock size={12} aria-hidden />}>{when}</StatusBadge>
+    </Link>
+  );
+}

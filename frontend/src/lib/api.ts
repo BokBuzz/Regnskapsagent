@@ -269,6 +269,30 @@ export interface TermPayments {
   missing: string[];
 }
 
+export interface Overview {
+  as_of: string;
+  org_form: OrgForm;
+  safe_to_spend: {
+    cash_ore: number;
+    reserved_ore: number;
+    available_ore: number;
+    reserves: { key: string; label: string; amount_ore: number; estimate?: boolean }[];
+    vat_receivable_ore: number;
+    withholding_bank_ore: number;
+    tax_rate_bp: number;
+  };
+  year: {
+    year: number;
+    income_ore: number;
+    costs_ore: number;
+    result_ore: number;
+    months: { month: number; income_ore: number; costs_ore: number; result_ore: number }[];
+  };
+  tasks: { to_review: number; needs_manual: number; bank_matches: number; missing_documents: number };
+  deadlines: { kind: "vat_return" | "a_melding" | "withholding"; title: string; detail: string; due: string;
+    days_left: number; year?: number; term?: number }[];
+}
+
 export interface Payslip {
   company: { name: string; orgnr: string };
   run: PayrollRun;
@@ -403,6 +427,7 @@ export class Api {
   voucher = (cid: string, vid: string) => this.request<Voucher>("GET", `/companies/${cid}/vouchers/${vid}`);
   reverse = (cid: string, vid: string, reason: string) =>
     this.request<Voucher>("POST", `/companies/${cid}/vouchers/${vid}/reverse`, { reason, confirm: true });
+  overview = (cid: string) => this.request<Overview>("GET", `/companies/${cid}/overview`);
   trialBalance = (cid: string, from: string, to: string) =>
     this.request<{ accounts: { account: string; name: string; balance_ore: number }[]; total_ore: number }>(
       "GET",

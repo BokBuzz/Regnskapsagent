@@ -68,6 +68,17 @@ koblet til ekte kunder, skytjenester eller KI ennå.
 Ikke med i L0: A-melding (L1, venter på Maskinporten), skattekort-API og tabelltrekk (L2), OTP, ferietrekk,
 fribeløp i sone 1a. **Migrasjon 0006 må kjøres i Supabase før denne koden tas i bruk.**
 
+## Runde 6 (29.11.2026): fase 1, designsystem 2.0 og Oversikt
+
+| Område | Hva | Testet |
+|---|---|---|
+| Oversikt | Ny startside per selskap: «Trygt å bruke» (bank 1900/1920 minus skyldig MVA, skattetrekk som ikke står på 1950, AGA, skyldig lønn, leverandørgjeld og skatteanslag), oppgaver som venter, neste frister (MVA-melding, A-melding, skattetrekk/AGA) og resultat per måned. Endepunkt `GET /companies/{id}/overview`, bare lesing | 8 tester, og isolasjonstesten dekker ruten automatisk |
+| Skatteanslag | AS 22 % av positivt resultat hittil i år, ENK grovt 35 %, pluss saldo på 2500. Merket «anslag» i appen. **VERIFISER satsene med regnskapsfører** | |
+| Designsystem | Sans for tekst og etiketter, monospace bare for tall og ID-er. Semantiske statusmerker (nøytral, info, KI, advarsel, ok, fare). `Amount` med størrelser og «kr». Datatabell med sortering, fast topp, tastatur (piltaster/J/K, Enter) og kort-rader på mobil. Norsk datofelt (dd.mm.åååå) uansett nettleserspråk. Toast-kvitteringer. Sidemeny fra 1024 px | vitest (17), `tsc`, bygg, skjermbilder mobil og PC |
+| Navigasjon | Bunnmeny: Oversikt, Til kontroll, Nytt bilag, Bank, Regnskap. Selskapet åpner på Oversikt | |
+
+Ingen databasemigrasjon i denne runden.
+
 ## Gjenstår (neste runder)
 
 - **Fase 0 (eier):** rotere lekket legitimasjon, deaktivere n8n-webhooken, regnskapsfører starter

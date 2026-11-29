@@ -1,4 +1,4 @@
-import { formatDate, formatOre, parseKroner, vatAmount } from "./money";
+import { formatDate, formatDateLong, formatOre, parseKroner, parseNorwegianDate, vatAmount } from "./money";
 
 test("formatOre", () => {
   expect(formatOre(123456)).toBe("1 234,56");
@@ -23,4 +23,21 @@ test("vatAmount matcher backend", () => {
 
 test("formatDate", () => {
   expect(formatDate("2026-03-15")).toBe("15.03.2026");
+});
+
+test("parseNorwegianDate", () => {
+  expect(parseNorwegianDate("23.11.2026")).toBe("2026-11-23");
+  expect(parseNorwegianDate("1.2.26")).toBe("2026-02-01");
+  expect(parseNorwegianDate("23/11/2026")).toBe("2026-11-23");
+  expect(parseNorwegianDate("231126")).toBe("2026-11-23");
+  expect(parseNorwegianDate("23112026")).toBe("2026-11-23");
+  expect(parseNorwegianDate("29.02.2028")).toBe("2028-02-29");
+  expect(parseNorwegianDate("29.02.2026")).toBeNull();
+  expect(parseNorwegianDate("31.04.2026")).toBeNull();
+  expect(parseNorwegianDate("11/23/2026")).toBeNull();
+  expect(parseNorwegianDate("")).toBeNull();
+});
+
+test("formatDateLong", () => {
+  expect(formatDateLong("2026-11-29")).toBe("29. november 2026");
 });

@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 
-from .. import audit, brreg
+from .. import audit, brreg, overview
 from ..bank import service as bank
 from ..documents import service as documents
 from ..errors import NotFound, ValidationFailed
@@ -283,6 +283,14 @@ def trial_balance(ctx: CompanyDep, services: ServicesDep,
         rows = ledger.trial_balance(conn, ctx.company_id, date_from, date_to)
     return {"from": date_from, "to": date_to, "accounts": rows,
             "total_ore": sum(r["balance_ore"] for r in rows)}
+
+
+@router.get("/companies/{company_id}/overview")
+def company_overview(ctx: CompanyDep, services: ServicesDep,
+                     on: Annotated[date | None, Query()] = None) -> dict:
+    """Oversikt: «Trygt å bruke», oppgaver, frister og resultat per måned. Bare lesing."""
+    with services.db.tx(ctx.user_id) as conn:
+        return overview.compute(conn, ctx.company_id, on or oslo_today())
 
 
 @router.get("/companies/{company_id}/audit/verify")

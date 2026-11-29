@@ -6,6 +6,7 @@ import CompanyLayout from "./pages/CompanyLayout";
 import InboxPage from "./pages/InboxPage";
 import LoginPage from "./pages/LoginPage";
 import MfaPage from "./pages/MfaPage";
+import OverviewPage from "./pages/OverviewPage";
 import PayrollPage from "./pages/PayrollPage";
 import PayrollRunPage from "./pages/PayrollRunPage";
 import PayslipPage from "./pages/PayslipPage";
@@ -25,7 +26,8 @@ export default function App() {
     <Routes>
       <Route path="/" element={<CompaniesPage />} />
       <Route path="/c/:cid" element={<CompanyLayout />}>
-        <Route index element={<Navigate to="opplasting" replace />} />
+        <Route index element={<Navigate to="oversikt" replace />} />
+        <Route path="oversikt" element={<OverviewPage />} />
         <Route path="opplasting" element={<UploadPage />} />
         <Route path="innboks" element={<InboxPage />} />
         <Route path="innboks/:pid" element={<ProposalPage />} />

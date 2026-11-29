@@ -87,7 +87,7 @@ export default function UploadPage() {
       )}
       <div className="card tinted row" style={{ alignItems: "flex-start", flexWrap: "nowrap" }}>
         <Lightbulb size={20} style={{ color: "var(--warn)", flex: "none", marginTop: 2 }} />
-        <p className="small muted mono" style={{ lineHeight: 1.7 }}>
+        <p className="small muted" style={{ lineHeight: 1.7 }}>
           <strong style={{ color: "var(--text)" }}>Tips:</strong> Legg kvitteringen på et mørkt underlag og få med hele
           lappen. Originalen lagres i fem år, slik bokføringsloven krever.
         </p>

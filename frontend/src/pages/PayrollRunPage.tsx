@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, Download, FileText, Pencil, ShieldCheck, Trash2 } from "lucide-react";
-import { Amount, ErrorBox, Loading, Notice, PageHead } from "../components/ui";
+import { Amount, ErrorBox, Loading, Notice, PageHead, StatusBadge } from "../components/ui";
 import type { PayrollLine, PayrollSummary } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDate, formatOre, parseKroner } from "../lib/money";
@@ -45,7 +45,7 @@ export default function PayrollRunPage() {
     <div className="stack">
       <Link to=".." relative="path" className="muted row" style={{ gap: 6 }}><ArrowLeft size={16} /> Lønn</Link>
       <PageHead eyebrow={`Utbetales ${formatDate(run.pay_date)}`} title={<>Lønn <em>{label}</em></>}
-        action={<span className={`badge ${draft ? "honey" : "ok"}`}>{draft ? "Utkast" : "Bokført"}</span>} />
+        action={<StatusBadge tone={draft ? "neutral" : "ok"}>{draft ? "Utkast" : "Bokført"}</StatusBadge>} />
 
       <div className="tiles">
         <div className="tile wide">

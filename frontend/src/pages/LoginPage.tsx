@@ -94,7 +94,7 @@ export default function LoginPage() {
           <div className="step"><b>2</b><span className="grow">KI-en foreslår konto og MVA</span><Sparkles size={20} /></div>
           <div className="step"><b>3</b><span className="grow">Du kontrollerer og bokfører</span><CheckCheck size={20} /></div>
         </div>
-        <p className="muted small row mono" style={{ gap: 8 }}>
+        <p className="muted small row" style={{ gap: 8 }}>
           <ShieldCheck size={16} /> Data lagres i EU. Tofaktor-innlogging er påkrevd.
         </p>
       </main>
