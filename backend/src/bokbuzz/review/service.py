@@ -19,6 +19,7 @@ from .. import audit
 from ..bank import service as bank
 from ..db import Conn
 from ..errors import Conflict, Forbidden, NotFound, ValidationFailed
+from ..invoicing import service as invoicing
 from ..ledger.models import PostedVoucher, VoucherDraft, content_hash
 from ..ledger.service import (
     POSTING_ROLES,
@@ -123,6 +124,8 @@ def approve(
                      [company_id, proposal["document_id"]])
     # Avstemming: bilag fra en banklinje kobles med en gang; andre bilag kan nå matche banken.
     bank.link_posted_proposal(conn, company_id=company_id, actor=actor, proposal=proposal, voucher_id=voucher.id)
+    invoicing.record_payment_from_proposal(conn, company_id=company_id, actor=actor, proposal=proposal,
+                                           voucher_id=voucher.id)
     bank.request_reconcile(conn, company_id, "posted", str(voucher.id))
     conn.execute(
         "update bokbuzz.proposals set status = 'approved', decided_by = %s, decided_at = now(),"

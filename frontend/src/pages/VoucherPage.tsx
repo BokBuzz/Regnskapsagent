@@ -64,7 +64,7 @@ export default function VoucherPage() {
             </tbody>
           </table>
         </div>
-        <p className="muted small row mono" style={{ gap: 6, flexWrap: "nowrap", alignItems: "flex-start" }}>
+        <p className="muted small row" style={{ gap: 6, flexWrap: "nowrap", alignItems: "flex-start" }}>
           <Lock size={15} style={{ flex: "none", marginTop: 3 }} />
           Bokførte bilag kan ikke endres eller slettes. Feil rettes med et reverseringsbilag.
         </p>

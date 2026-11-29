@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Download, Plus, Settings, UserPlus, Users, Wallet } from "lucide-react";
-import { Amount, EmptyState, ErrorBox, Loading, Notice, PageHead } from "../components/ui";
+import { DateField } from "../components/DateField";
+import { Amount, EmptyState, ErrorBox, Loading, Notice, PageHead, StatusBadge } from "../components/ui";
 import type { Api, NewEmployee, PayrollSettings } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDate, formatOre, parseKroner } from "../lib/money";
@@ -67,8 +68,8 @@ export default function PayrollPage() {
                           Lønn {MONTHS[r.month - 1]} {r.year}</Link>
                       </td>
                       <td className="right">
-                        <span className={`badge ${r.status === "approved" ? "ok" : "honey"}`}>
-                          {r.status === "approved" ? "Bokført" : "Utkast"}</span>
+                        <StatusBadge tone={r.status === "approved" ? "ok" : "neutral"}>
+                          {r.status === "approved" ? "Bokført" : "Utkast"}</StatusBadge>
                         <div><Amount ore={r.gross_ore ?? 0} /></div>
                       </td>
                     </tr>
@@ -99,7 +100,7 @@ export default function PayrollPage() {
                   {e.tax_card_kind === "percent" ? `${e.tax_percent} % trekk`
                     : e.tax_card_kind === "table" ? `tabell ${e.tax_table}` : "frikort"}
                 </span></span>
-                <span className="badge neutral">{e.end_date ? `slutt ${formatDate(e.end_date)}` : "aktiv"}</span>
+                <StatusBadge tone={e.end_date ? "neutral" : "ok"}>{e.end_date ? `slutt ${formatDate(e.end_date)}` : "aktiv"}</StatusBadge>
               </div>
             ))}
           </section>
@@ -153,8 +154,7 @@ function NewRun({ api, cid, disabled }: { api: Api; cid: string; disabled: boole
           <input id="run-year" type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} />
         </div>
         <div style={{ flex: "1 1 150px" }}>
-          <label htmlFor="run-date">Utbetales</label>
-          <input id="run-date" type="date" required value={payDate} onChange={(e) => setPayDate(e.target.value)} />
+          <DateField id="run-date" label="Utbetales" required value={payDate} onChange={setPayDate} />
         </div>
       </div>
       <ErrorBox error={error} />
@@ -312,8 +312,7 @@ function EmployeeForm({ api, cid, onSaved }: { api: Api; cid: string; onSaved: (
           </div>
         )}
       </div>
-      <div><label htmlFor="em-start">Startdato</label>
-        <input id="em-start" type="date" required value={f.start_date} onChange={set("start_date")} /></div>
+      <DateField id="em-start" label="Startdato" required value={f.start_date} onChange={(v) => setF({ ...f, start_date: v })} />
       <ErrorBox error={error} />
       <button className="primary block"><UserPlus size={18} /> Legg til ansatt</button>
     </form>

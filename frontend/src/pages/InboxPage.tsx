@@ -1,6 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { ChevronRight, Inbox, Loader2, PartyPopper, RefreshCw } from "lucide-react";
-import { Amount, Avatar, EmptyState, ErrorBox, Loading, PageHead, STATUS_LABEL } from "../components/ui";
+import { Amount, Avatar, EmptyState, ErrorBox, Loading, PageHead, STATUS_LABEL, STATUS_TONE, StatusBadge } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/money";
 import { useLoad } from "../lib/useLoad";
@@ -59,7 +59,7 @@ export default function InboxPage() {
                     {p.draft ? formatDate(p.draft.voucher_date) : "Mangler opplysninger"}
                     {p.warnings.length > 0 && ` · ${p.warnings.length} merknad${p.warnings.length > 1 ? "er" : ""}`}
                   </span>
-                  <span className={`badge ${p.status === "needs_manual" ? "warn" : ""}`} style={{ marginTop: 8 }}>{STATUS_LABEL[p.status]}</span>
+                  <span style={{ display: "block", marginTop: 8 }}><StatusBadge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</StatusBadge></span>
                 </span>
                 {p.extraction?.total_amount_ore != null && (
                   <span className="amount" style={{ flex: "none", alignSelf: "flex-start", marginTop: 4 }}><Amount ore={p.extraction.total_amount_ore} /></span>

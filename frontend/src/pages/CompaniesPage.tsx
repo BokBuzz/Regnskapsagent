@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Building2, CarTaxiFront, ChevronRight, LogOut, Plus, Search, User } from "lucide-react";
-import { Avatar, ErrorBox, Loading, Logo, Notice } from "../components/ui";
+import { Avatar, ErrorBox, Loading, Logo, Notice, StatusBadge } from "../components/ui";
 import type { Entity, Module, OrgForm } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useLoad } from "../lib/useLoad";
@@ -26,7 +26,7 @@ export default function CompaniesPage() {
         </button>
       </div>
       <div style={{ marginTop: 28 }}>
-        <div className="muted small mono" style={{ textTransform: "uppercase", letterSpacing: "0.14em", marginBottom: 10 }}>
+        <div className="muted small" style={{ textTransform: "uppercase", letterSpacing: "0.14em", marginBottom: 10 }}>
           {first ? "Steg 1 av 1" : "Dine regnskap"}
         </div>
         <h1>{first ? <>Kom <em>i gang</em></> : <>Velg <em>selskap</em></>}</h1>
@@ -129,10 +129,10 @@ function Onboarding() {
               {entity.address ? ` · ${entity.address}` : ""}
             </div>
             <div className="row" style={{ marginTop: 6, gap: 6 }}>
-              <span className={`badge ${entity.vat_registered ? "ok" : "neutral"}`}>
+              <StatusBadge tone={entity.vat_registered ? "ok" : "neutral"}>
                 {entity.vat_registered ? "MVA-registrert" : "Ikke MVA-registrert"}
-              </span>
-              {entity.deleted && <span className="badge warn">Slettet</span>}
+              </StatusBadge>
+              {entity.deleted && <StatusBadge tone="danger">Slettet</StatusBadge>}
             </div>
           </div>
         </div>
@@ -168,7 +168,7 @@ function Onboarding() {
               <input type="checkbox" checked={taxi} onChange={(e) => setTaxi(e.target.checked)} />
               <span className="grow">
                 <strong style={{ display: "block" }}>Drosje</strong>
-                <span className="muted small mono">Kontoer for kjøreinntekter, taxisentral og oppgjør</span>
+                <span className="muted small">Kontoer for kjøreinntekter, taxisentral og oppgjør</span>
               </span>
               <CarTaxiFront size={22} className="muted" />
             </label>

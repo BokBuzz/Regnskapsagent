@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { CheckCircle2, ChevronRight, FileUp, Landmark, RefreshCw, Sparkles, X } from "lucide-react";
-import { Amount, EmptyState, ErrorBox, Loading, Notice, PageHead } from "../components/ui";
+import { Amount, EmptyState, ErrorBox, Loading, Notice, PageHead, StatusBadge, type Tone } from "../components/ui";
+import { useToast } from "../components/Toast";
 import type { BankTransaction } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/money";
@@ -9,11 +10,11 @@ import { useLoad } from "../lib/useLoad";
 
 type Filter = "open" | "all" | "matched";
 
-const STATUS: Record<NonNullable<BankTransaction["status"]>, { label: string; tone: string }> = {
+const STATUS: Record<NonNullable<BankTransaction["status"]>, { label: string; tone: Tone }> = {
   matched: { label: "Avstemt", tone: "ok" },
-  suggested: { label: "Forslag til kobling", tone: "honey" },
-  proposed: { label: "Bilag foreslått", tone: "honey" },
-  missing_document: { label: "Mangler bilag", tone: "warn" },
+  suggested: { label: "Forslag til kobling", tone: "ai" },
+  proposed: { label: "Bilag foreslått", tone: "info" },
+  missing_document: { label: "Mangler bilag", tone: "danger" },
 };
 
 /**
@@ -31,6 +32,7 @@ export default function BankPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const toast = useToast();
 
   const reload = () => { void recon.reload(); void txs.reload(); };
 
@@ -59,6 +61,7 @@ export default function BankPage() {
     setError(null);
     try {
       await api.decideMatch(cid, matchId, accept);
+      toast(accept ? "Koblingen er bekreftet. Banklinjen er avstemt." : "Koblingen er avvist og blir ikke foreslått igjen.");
       reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -85,7 +88,7 @@ export default function BankPage() {
       <section className="card stack">
         <div className="spread">
           <h2>Kontoutskrift</h2>
-          <span className="badge neutral">CAMT.053</span>
+          <StatusBadge outline>CAMT.053</StatusBadge>
         </div>
         <p className="muted small">
           Last ned kontoutskriften som CAMT.053 (XML) fra nettbanken og last den opp her. Samme fil eller
@@ -156,7 +159,7 @@ function TxRow({ cid, t, onDecide }: { cid: string; t: BankTransaction; onDecide
           {t.description && t.description !== title ? ` · ${t.description}` : ""}
           {t.reference ? ` · KID ${t.reference}` : ""}
         </span>
-        <span className={`badge ${st.tone}`}>{st.label}</span>
+        <span><StatusBadge tone={st.tone}>{st.label}</StatusBadge></span>
         {t.status === "suggested" && t.match && (
           <span className="stack-sm">
             <span className="muted small" style={{ display: "flex", gap: 6 }}>

@@ -1,6 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Printer } from "lucide-react";
-import { Amount, ErrorBox, Loading } from "../components/ui";
+import { Amount, ErrorBox, Loading, StatusBadge } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/money";
 import { useLoad } from "../lib/useLoad";
@@ -27,7 +27,7 @@ export default function PayslipPage() {
             <span className="acc-no">{p.company.name} · org.nr {p.company.orgnr}</span>
             <h2>Lønnsslipp {p.period}</h2>
           </div>
-          {p.run.status !== "approved" && <span className="badge honey">Utkast</span>}
+          {p.run.status !== "approved" && <StatusBadge>Utkast</StatusBadge>}
         </div>
         <div>
           <strong>{ln.name}</strong>

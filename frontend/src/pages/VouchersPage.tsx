@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { BookCheck, ChevronRight, Undo2 } from "lucide-react";
-import { EmptyState, ErrorBox, Loading, PageHead, YearSelect } from "../components/ui";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { BookCheck, Undo2 } from "lucide-react";
+import { DataTable } from "../components/DataTable";
+import { EmptyState, ErrorBox, Loading, PageHead, StatusBadge, YearSelect } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/money";
 import { useLoad } from "../lib/useLoad";
@@ -9,8 +10,10 @@ import { useLoad } from "../lib/useLoad";
 export default function VouchersPage() {
   const { cid = "" } = useParams();
   const { api } = useAuth();
+  const navigate = useNavigate();
   const [year, setYear] = useState(new Date().getFullYear());
   const { data, error, loading } = useLoad(() => api.vouchers(cid, year), [api, cid, year]);
+  const reversed = new Set((data ?? []).map((v) => v.reverses_voucher_id).filter(Boolean));
 
   return (
     <div className="stack">
@@ -25,21 +28,28 @@ export default function VouchersPage() {
           Når du har kontrollert og bokført et bilag, finner du det her.
         </EmptyState>
       ) : (
-        <div className="card list">
-          {[...data].reverse().map((v) => (
-            <Link key={v.id} to={v.id} className="item">
-              <span className="avatar sm" style={{ width: "auto", padding: "0 10px" }}>{v.series}{v.number}</span>
-              <span className="grow">
-                <span className="title" style={{ display: "block" }}>{v.description}</span>
-                <span className="sub row" style={{ gap: 6 }}>
-                  {formatDate(v.voucher_date)}
-                  {v.reverses_voucher_id && <span className="badge neutral"><Undo2 size={12} /> Reversering</span>}
-                </span>
-              </span>
-              <ChevronRight className="chev" size={18} />
-            </Link>
-          ))}
-        </div>
+        <section className="card" style={{ padding: 0, overflow: "hidden" }}>
+          <DataTable
+            caption={`Bokførte bilag ${year}`}
+            rows={data}
+            rowKey={(v) => v.id}
+            onOpen={(v) => navigate(v.id)}
+            initialSort={{ key: "date", dir: "desc" }}
+            columns={[
+              { key: "no", header: "Bilag", width: "90px", mobile: "right", sortValue: (v) => `${v.series}${String(v.number).padStart(8, "0")}`,
+                render: (v) => <span className="num">{v.series}{v.number}</span> },
+              { key: "desc", header: "Beskrivelse", mobile: "primary", sortValue: (v) => v.description,
+                render: (v) => <span style={{ fontWeight: 550 }}>{v.description}</span> },
+              { key: "date", header: "Dato", width: "120px", mobile: "meta", sortValue: (v) => v.voucher_date,
+                render: (v) => <span className="num muted">{formatDate(v.voucher_date)}</span> },
+              { key: "status", header: "Status", width: "150px", mobile: "meta",
+                render: (v) => v.reverses_voucher_id
+                  ? <StatusBadge icon={<Undo2 size={12} />}>Reversering</StatusBadge>
+                  : reversed.has(v.id) ? <StatusBadge tone="neutral" outline>Reversert</StatusBadge>
+                  : <StatusBadge tone="ok">Bokført</StatusBadge> },
+            ]}
+          />
+        </section>
       )}
     </div>
   );

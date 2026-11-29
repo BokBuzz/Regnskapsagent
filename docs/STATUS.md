@@ -68,6 +68,32 @@ koblet til ekte kunder, skytjenester eller KI ennå.
 Ikke med i L0: A-melding (L1, venter på Maskinporten), skattekort-API og tabelltrekk (L2), OTP, ferietrekk,
 fribeløp i sone 1a. **Migrasjon 0006 må kjøres i Supabase før denne koden tas i bruk.**
 
+## Runde 6 (29.11.2026): fase 1, designsystem 2.0 og Oversikt
+
+| Område | Hva | Testet |
+|---|---|---|
+| Oversikt | Ny startside per selskap: «Trygt å bruke» (bank 1900/1920 minus skyldig MVA, skattetrekk som ikke står på 1950, AGA, skyldig lønn, leverandørgjeld og skatteanslag), oppgaver som venter, neste frister (MVA-melding, A-melding, skattetrekk/AGA) og resultat per måned. Endepunkt `GET /companies/{id}/overview`, bare lesing | 8 tester, og isolasjonstesten dekker ruten automatisk |
+| Skatteanslag | AS 22 % av positivt resultat hittil i år, ENK grovt 35 %, pluss saldo på 2500. Merket «anslag» i appen. **VERIFISER satsene med regnskapsfører** | |
+| Designsystem | Sans for tekst og etiketter, monospace bare for tall og ID-er. Semantiske statusmerker (nøytral, info, KI, advarsel, ok, fare). `Amount` med størrelser og «kr». Datatabell med sortering, fast topp, tastatur (piltaster/J/K, Enter) og kort-rader på mobil. Norsk datofelt (dd.mm.åååå) uansett nettleserspråk. Toast-kvitteringer. Sidemeny fra 1024 px | vitest (17), `tsc`, bygg, skjermbilder mobil og PC |
+| Navigasjon | Bunnmeny: Oversikt, Til kontroll, Nytt bilag, Bank, Regnskap. Selskapet åpner på Oversikt | |
+
+Ingen databasemigrasjon i denne runden.
+
+## Runde 7 (29.11.2026): fase 2, fakturering
+
+| Område | Hva | Testet |
+|---|---|---|
+| Kunder og varer | Kunderegister med kundenummer fra 10001 og utestående per kunde, org.nr-oppslag i Enhetsregisteret. Vareliste med enhet, pris, MVA-sats og salgskonto | backend + isolasjonstest |
+| Faktura | Utkast kan endres og slettes. Utstedelse krever at brukeren har sett innholdet (innholds-hash + bekreftelse). Ved utstedelse får fakturaen fortløpende nummer og KID (MOD10, 8 siffer), avsender og kunde fryses, og den bokføres som 1500 mot salgskonto med utgående MVA. Utstedte fakturaer er låst i databasen | 17 tester |
+| Kreditnota | Full kreditering med årsak, eget nummer i samme serie, bokføres speilvendt. Originalen blir stående | |
+| Innbetaling | Manuell registrering (bank 1920 eller kontant 1900 mot 1500), og automatisk forslag når en innbetaling i kontoutskriften har KID som passer en utstedt faktura og beløpet stemmer. Når forslaget bokføres, markeres fakturaen som betalt | |
+| Status | Utkast, Ubetalt, Forfalt, Delbetalt, Betalt, Kreditert, Kreditnota. Oversikten viser forfalte fakturaer som oppgave | |
+| Frontend | Fakturaliste med nøkkeltall og filter, fakturaeditor med linjer og sum, utskriftsvennlig A4-faktura (skriv ut eller lagre som PDF fra nettleseren), kunder og varer, fakturainnstillinger. «Faktura» i sidemeny og bunnmeny; Bank nås fra Regnskap på mobil | vitest (23), `tsc`, bygg, skjermbilder mobil og PC |
+
+**Migrasjon 0007_invoicing.sql må kjøres i Supabase før merge** (først etter eiers ja).
+Ikke med ennå: sending av faktura på e-post og EHF via aksesspunkt, purring og inkasso, delvis kreditering,
+utenlandsk valuta.
+
 ## Gjenstår (neste runder)
 
 - **Fase 0 (eier):** rotere lekket legitimasjon, deaktivere n8n-webhooken, regnskapsfører starter

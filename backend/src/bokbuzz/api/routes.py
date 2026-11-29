@@ -11,10 +11,11 @@ from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 
-from .. import audit, brreg
+from .. import audit, brreg, overview
 from ..bank import service as bank
 from ..documents import service as documents
 from ..errors import NotFound, ValidationFailed
+from ..invoicing import service as invoicing
 from ..ledger import service as ledger
 from ..ledger.models import VoucherDraft
 from ..ledger.money import oslo_today
@@ -285,6 +286,14 @@ def trial_balance(ctx: CompanyDep, services: ServicesDep,
             "total_ore": sum(r["balance_ore"] for r in rows)}
 
 
+@router.get("/companies/{company_id}/overview")
+def company_overview(ctx: CompanyDep, services: ServicesDep,
+                     on: Annotated[date | None, Query()] = None) -> dict:
+    """Oversikt: «Trygt å bruke», oppgaver, frister og resultat per måned. Bare lesing."""
+    with services.db.tx(ctx.user_id) as conn:
+        return overview.compute(conn, ctx.company_id, on or oslo_today())
+
+
 @router.get("/companies/{company_id}/audit/verify")
 def verify_audit(ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
@@ -531,3 +540,186 @@ def payroll_term_file(year: int, term: int, ctx: CompanyDep, services: ServicesD
                                         term=term, kind=kind)
     return Response(content=xml, media_type="application/xml",
                     headers={"content-disposition": f'attachment; filename="{kind}-{year}-{term}.xml"'})
+
+
+# ---------------------------------------------------------------------------
+# Fakturering (fase 2)
+# ---------------------------------------------------------------------------
+class InvoiceSettingsBody(BaseModel):
+    bank_account: str = Field(pattern=r"^[0-9]{11}$")
+    due_days: int = Field(default=14, ge=0, le=120)
+    email: str | None = Field(default=None, max_length=200)
+    phone: str | None = Field(default=None, max_length=40)
+    address_line: str | None = Field(default=None, max_length=200)
+    postcode: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
+    city: str | None = Field(default=None, max_length=100)
+    footer_note: str | None = Field(default=None, max_length=500)
+
+
+class CustomerBody(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    orgnr: str | None = Field(default=None, pattern=r"^[0-9]{9}$")
+    email: str | None = Field(default=None, max_length=200)
+    address_line: str | None = Field(default=None, max_length=200)
+    postcode: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
+    city: str | None = Field(default=None, max_length=100)
+
+    @field_validator("orgnr")
+    @classmethod
+    def _orgnr(cls, v: str | None) -> str | None:
+        if v is not None and not valid_orgnr(v):
+            raise ValueError("Organisasjonsnummeret er ikke gyldig")
+        return v
+
+
+class ProductBody(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    unit: Literal["stk", "time", "km", "dag", "mnd", "kg", "m", "l"] = "stk"
+    unit_price_ore: int = Field(ge=0, le=10**10)
+    vat_code: str | None = None
+    account: str = Field(pattern=r"^3[0-9]{3}$")
+    active: bool = True
+
+
+class InvoiceLineBody(BaseModel):
+    product_id: UUID | None = None
+    description: str = Field(min_length=1, max_length=300)
+    quantity_milli: int = Field(gt=0, le=10**9)
+    unit: Literal["stk", "time", "km", "dag", "mnd", "kg", "m", "l"] = "stk"
+    unit_price_ore: int = Field(ge=0, le=10**10)
+    vat_code: str | None = None
+    account: str | None = Field(default=None, pattern=r"^3[0-9]{3}$")
+
+
+class InvoiceBody(BaseModel):
+    customer_id: UUID
+    issue_date: date | None = None
+    due_date: date | None = None
+    our_reference: str | None = Field(default=None, max_length=100)
+    their_reference: str | None = Field(default=None, max_length=100)
+    note: str | None = Field(default=None, max_length=1000)
+    lines: list[InvoiceLineBody] = Field(min_length=1, max_length=200)
+
+
+class IssueBody(BaseModel):
+    content_hash: str = Field(min_length=64, max_length=64)
+    confirm: bool
+
+
+class CreditBody(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
+    credit_date: date | None = None
+    confirm: bool
+
+
+class PaymentBody(BaseModel):
+    amount_ore: int = Field(gt=0, le=10**13)
+    paid_date: date
+    account: Literal["1920", "1900"] = "1920"
+    confirm: bool
+
+
+@router.get("/companies/{company_id}/invoice-settings")
+def get_invoice_settings(ctx: CompanyDep, services: ServicesDep) -> dict | None:
+    with services.db.tx(ctx.user_id) as conn:
+        return invoicing.get_settings(conn, ctx.company_id)
+
+
+@router.put("/companies/{company_id}/invoice-settings")
+def put_invoice_settings(body: InvoiceSettingsBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return invoicing.save_settings(conn, company_id=ctx.company_id, actor=ctx.user_id, data=body.model_dump())
+
+
+@router.get("/companies/{company_id}/customers")
+def list_customers(ctx: CompanyDep, services: ServicesDep) -> list[dict]:
+    with services.db.tx(ctx.user_id) as conn:
+        return invoicing.list_customers(conn, ctx.company_id, ctx.user_id)
+
+
+@router.post("/companies/{company_id}/customers", status_code=201)
+def create_customer(body: CustomerBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return invoicing.create_customer(conn, company_id=ctx.company_id, actor=ctx.user_id, data=body.model_dump())
+
+
+@router.put("/companies/{company_id}/customers/{customer_id}")
+def update_customer(customer_id: UUID, body: CustomerBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return invoicing.update_customer(conn, company_id=ctx.company_id, actor=ctx.user_id,
+                                         customer_id=customer_id, data=body.model_dump())
+
+
+@router.get("/companies/{company_id}/products")
+def list_products(ctx: CompanyDep, services: ServicesDep) -> list[dict]:
+    with services.db.tx(ctx.user_id) as conn:
+        return invoicing.list_products(conn, ctx.company_id, ctx.user_id)
+
+
+@router.post("/companies/{company_id}/products", status_code=201)
+def create_product(body: ProductBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return invoicing.create_product(conn, company_id=ctx.company_id, actor=ctx.user_id, data=body.model_dump())
+
+
+@router.put("/companies/{company_id}/products/{product_id}")
+def update_product(product_id: UUID, body: ProductBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return invoicing.update_product(conn, company_id=ctx.company_id, actor=ctx.user_id, product_id=product_id,
+                                        data=body.model_dump())
+
+
+@router.get("/companies/{company_id}/invoices")
+def list_invoices(ctx: CompanyDep, services: ServicesDep) -> list[dict]:
+    with services.db.tx(ctx.user_id) as conn:
+        return invoicing.list_invoices(conn, ctx.company_id, ctx.user_id)
+
+
+@router.post("/companies/{company_id}/invoices", status_code=201)
+def create_invoice(body: InvoiceBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return invoicing.create_draft(conn, company_id=ctx.company_id, actor=ctx.user_id,
+                                      data=body.model_dump(mode="python"))
+
+
+@router.get("/companies/{company_id}/invoices/{invoice_id}")
+def get_invoice(invoice_id: UUID, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        ledger.require_role(conn, ctx.company_id, ctx.user_id, invoicing.READ_ROLES)
+        return invoicing.summary(conn, ctx.company_id, invoice_id)
+
+
+@router.put("/companies/{company_id}/invoices/{invoice_id}")
+def update_invoice(invoice_id: UUID, body: InvoiceBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return invoicing.update_draft(conn, company_id=ctx.company_id, actor=ctx.user_id, invoice_id=invoice_id,
+                                      data=body.model_dump(mode="python"))
+
+
+@router.delete("/companies/{company_id}/invoices/{invoice_id}", status_code=204)
+def delete_invoice(invoice_id: UUID, ctx: CompanyDep, services: ServicesDep) -> Response:
+    with services.db.tx(ctx.user_id) as conn:
+        invoicing.delete_draft(conn, company_id=ctx.company_id, actor=ctx.user_id, invoice_id=invoice_id)
+    return Response(status_code=204)
+
+
+@router.post("/companies/{company_id}/invoices/{invoice_id}/issue")
+def issue_invoice(invoice_id: UUID, body: IssueBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return invoicing.issue(conn, company_id=ctx.company_id, actor=ctx.user_id, invoice_id=invoice_id,
+                               content_hash_seen=body.content_hash, confirm=body.confirm)
+
+
+@router.post("/companies/{company_id}/invoices/{invoice_id}/credit", status_code=201)
+def credit_invoice(invoice_id: UUID, body: CreditBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return invoicing.credit(conn, company_id=ctx.company_id, actor=ctx.user_id, invoice_id=invoice_id,
+                                reason=body.reason, credit_date=body.credit_date, confirm=body.confirm)
+
+
+@router.post("/companies/{company_id}/invoices/{invoice_id}/payments", status_code=201)
+def register_invoice_payment(invoice_id: UUID, body: PaymentBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return invoicing.register_payment(conn, company_id=ctx.company_id, actor=ctx.user_id,
+                                          invoice_id=invoice_id, amount_ore=body.amount_ore,
+                                          paid_date=body.paid_date, account=body.account, confirm=body.confirm)

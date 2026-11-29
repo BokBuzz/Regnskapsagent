@@ -4,8 +4,14 @@ import BankPage from "./pages/BankPage";
 import CompaniesPage from "./pages/CompaniesPage";
 import CompanyLayout from "./pages/CompanyLayout";
 import InboxPage from "./pages/InboxPage";
+import InvoiceEditPage from "./pages/InvoiceEditPage";
+import InvoicePage from "./pages/InvoicePage";
+import InvoiceRegistersPage from "./pages/InvoiceRegistersPage";
+import InvoiceSettingsPage from "./pages/InvoiceSettingsPage";
+import InvoicesPage from "./pages/InvoicesPage";
 import LoginPage from "./pages/LoginPage";
 import MfaPage from "./pages/MfaPage";
+import OverviewPage from "./pages/OverviewPage";
 import PayrollPage from "./pages/PayrollPage";
 import PayrollRunPage from "./pages/PayrollRunPage";
 import PayslipPage from "./pages/PayslipPage";
@@ -25,12 +31,19 @@ export default function App() {
     <Routes>
       <Route path="/" element={<CompaniesPage />} />
       <Route path="/c/:cid" element={<CompanyLayout />}>
-        <Route index element={<Navigate to="opplasting" replace />} />
+        <Route index element={<Navigate to="oversikt" replace />} />
+        <Route path="oversikt" element={<OverviewPage />} />
         <Route path="opplasting" element={<UploadPage />} />
         <Route path="innboks" element={<InboxPage />} />
         <Route path="innboks/:pid" element={<ProposalPage />} />
         <Route path="bilag" element={<VouchersPage />} />
         <Route path="bilag/:vid" element={<VoucherPage />} />
+        <Route path="faktura" element={<InvoicesPage />} />
+        <Route path="faktura/ny" element={<InvoiceEditPage />} />
+        <Route path="faktura/kunder" element={<InvoiceRegistersPage />} />
+        <Route path="faktura/innstillinger" element={<InvoiceSettingsPage />} />
+        <Route path="faktura/:iid" element={<InvoicePage />} />
+        <Route path="faktura/:iid/rediger" element={<InvoiceEditPage />} />
         <Route path="bank" element={<BankPage />} />
         <Route path="rapport" element={<ReportPage />} />
         <Route path="mva" element={<VatPage />} />

@@ -1,7 +1,8 @@
+import { DateField } from "../components/DateField";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, HelpCircle, Landmark, Plus, Sparkles, Trash2, XCircle } from "lucide-react";
-import { Amount, Avatar, ErrorBox, Loading, Notice } from "../components/ui";
+import { Amount, Avatar, ErrorBox, Loading, Notice, StatusBadge } from "../components/ui";
 import type { Account, Proposal, VatCode, Voucher } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import {
@@ -140,7 +141,7 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
         <section className="original card stack">
           <div className="spread">
             <h2>Original<em>bilag</em></h2>
-            <span className="badge neutral">{proposal.document?.mime_type === "application/pdf" ? "PDF" : "Bilde"}</span>
+            <StatusBadge outline>{proposal.document?.mime_type === "application/pdf" ? "PDF" : "Bilde"}</StatusBadge>
           </div>
           <div className="frame">
             {proposal.document_id && (
@@ -180,9 +181,8 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
 
           <div className="row" style={{ alignItems: "flex-end" }}>
             <div style={{ flex: "1 1 150px" }}>
-              <label htmlFor="date">Bilagsdato</label>
-              <input id="date" type="date" value={form.date} disabled={!open}
-                onChange={(e) => { setForm({ ...form, date: e.target.value }); setChecked(false); }} />
+              <DateField id="date" label="Bilagsdato" value={form.date} disabled={!open}
+                onChange={(v) => { setForm({ ...form, date: v }); setChecked(false); }} />
             </div>
             <div style={{ flex: "2 1 220px" }}>
               <label htmlFor="desc">Beskrivelse</label>
@@ -399,11 +399,11 @@ function BankReview({ cid, proposal }: { cid: string; proposal: Proposal }) {
         <section className="original card stack">
           <div className="spread">
             <h2>Bank<em>linje</em></h2>
-            <span className="badge neutral"><Landmark size={13} /> Kontoutskrift</span>
+            <StatusBadge outline icon={<Landmark size={12} />}>Kontoutskrift</StatusBadge>
           </div>
           {tx && (
-            <div className="stack-sm">
-              <div className="value num" style={{ fontSize: "1.6rem" }}><Amount ore={tx.amount_ore} /> kr</div>
+            <div className="stack-sm" style={{ padding: "0 20px 20px" }}>
+              <div><Amount ore={tx.amount_ore} size="lg" kr /></div>
               <div className="muted small">Bokført i banken {formatDate(tx.booking_date)}</div>
               {tx.description && <div>{tx.description}</div>}
               {tx.counterparty_name && <div className="muted small">{tx.counterparty_name}</div>}

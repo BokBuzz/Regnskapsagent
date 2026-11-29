@@ -218,6 +218,52 @@ def _rule_proposal(conn: Conn, company_id: UUID, tx: dict, rv: str) -> dict | No
     return row
 
 
+def _invoice_payment_proposal(conn: Conn, company_id: UUID, tx: dict, rv: str) -> dict | None:
+    """Innbetaling med KID som hører til en utstedt faktura: foreslå bank mot kundefordring.
+    Bare når beløpet er nøyaktig det som står utestående; ellers må kunden føre selv."""
+    from ..invoicing import service as invoicing  # unngår sirkulær import
+
+    if tx["amount_ore"] <= 0:
+        return None
+    inv = invoicing.find_by_kid(conn, company_id, tx["reference"])
+    if inv is None or inv["outstanding_ore"] != tx["amount_ore"]:
+        return None
+    if conn.execute("select 1 from bokbuzz.proposals where bank_transaction_id = %s limit 1",
+                    [tx["id"]]).fetchone():
+        return None
+    name = (inv["customer_snapshot"] or {}).get("name", "kunde")
+    draft = VoucherDraft(
+        voucher_date=tx["booking_date"], description=f"Innbetaling faktura {inv['number']} {name}"[:500],
+        lines=[DraftLine(account=tx["ledger_account"], amount_ore=tx["amount_ore"], description="Innbetaling"),
+               DraftLine(account=invoicing.RECEIVABLES, amount_ore=-tx["amount_ore"],
+                         description=f"Faktura {inv['number']}")],
+    )
+    try:
+        expand_lines(conn, company_id, draft)
+    except ValidationFailed:
+        return None
+    input_hash = hashlib.sha256(f"{tx['id']}|invoice-kid-v1|{inv['id']}|{rv}".encode()).hexdigest()
+    explanation = (f"Innbetalingen har KID {inv['kid']}, som er KID-en på faktura {inv['number']} til {name}, "
+                   f"og beløpet ({format_nok(tx['amount_ore'])} kr) er nøyaktig det som står utestående. "
+                   "Bokføringen flytter beløpet fra kundefordringer (1500) til banken. Kontoutskriften er "
+                   "dokumentasjonen.")
+    row = conn.execute(
+        "insert into bokbuzz.proposals (company_id, bank_transaction_id, invoice_id, status, model, prompt_version,"
+        " rules_version, input_hash, draft, draft_hash, explanation, warnings)"
+        " values (%s, %s, %s, 'pending', 'rules', 'invoice-kid-v1', %s, %s, %s, %s, %s, '[]'::jsonb)"
+        " on conflict (bank_transaction_id, input_hash) where bank_transaction_id is not null do nothing"
+        " returning *",
+        [company_id, tx["id"], inv["id"], rv, input_hash, Jsonb(draft.model_dump(mode="json")),
+         content_hash(draft), explanation],
+    ).fetchone()
+    if row:
+        audit.record(conn, company_id=company_id, actor=None, event_type="proposal.created",
+                     entity_type="proposal", entity_id=row["id"],
+                     payload={"bank_transaction_id": str(tx["id"]), "rule": "invoice_kid",
+                              "invoice_id": str(inv["id"]), "input_hash": input_hash})
+    return row
+
+
 def reconcile(conn: Conn, company_id: UUID) -> dict:
     """Foreslår koblinger og lager regelforslag. Idempotent: kan kjøres så ofte man vil."""
     conn.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"bank_reconcile:{company_id}"])
@@ -239,7 +285,7 @@ def reconcile(conn: Conn, company_id: UUID) -> dict:
                              payload={"transaction_id": str(tx["id"]), "voucher_id": str(cand["voucher_id"]),
                                       "method": method})
             continue
-        if _rule_proposal(conn, company_id, tx, rv):
+        if _invoice_payment_proposal(conn, company_id, tx, rv) or _rule_proposal(conn, company_id, tx, rv):
             proposed += 1
     return {"matches_suggested": matched, "proposals_created": proposed}
 

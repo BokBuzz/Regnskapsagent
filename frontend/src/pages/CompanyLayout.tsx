@@ -1,5 +1,5 @@
-import { Link, NavLink, Outlet, useParams } from "react-router-dom";
-import { BookCheck, Camera, Inbox, Landmark, LogOut, PieChart } from "lucide-react";
+import { Link, NavLink, Outlet, useLocation, useParams } from "react-router-dom";
+import { BookCheck, Camera, FileText, Inbox, Landmark, LayoutDashboard, LogOut, PieChart, Receipt, Wallet } from "lucide-react";
 import { LogoMark } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { useLoad } from "../lib/useLoad";
@@ -8,40 +8,62 @@ const ORG_FORM_LABEL: Record<string, string> = { ENK: "Enkeltpersonforetak", AS:
 
 export default function CompanyLayout() {
   const { cid = "" } = useParams();
+  const { pathname } = useLocation();
   const { api, signOut } = useAuth();
   const { data: company } = useLoad(() => api.company(cid), [api, cid]);
-  const { data: pending } = useLoad(() => api.proposals(cid, "pending"), [api, cid]);
+  const { data: pending } = useLoad(() => api.proposals(cid, "pending"), [api, cid, pathname.includes("/innboks")]);
+  const count = pending?.length ?? 0;
+  // «Regnskap» i bunnmenyen samler saldobalanse, bank, bokførte bilag, MVA og lønn.
+  const inBooks = /\/(rapport|bilag|mva|lonn|bank)(\/|$)/.test(pathname);
 
   return (
-    <>
-      <header className="topbar">
-        <div className="inner">
-          <Link to="/" aria-label="Bokbuzz, alle selskaper" style={{ display: "flex" }}><LogoMark size={28} /></Link>
-          <Link to="/" className="company-chip" title="Bytt selskap">
-            <span style={{ minWidth: 0 }}>
-              <span className="name" style={{ display: "block" }}>{company?.name ?? " "}</span>
-              <span className="form">{company ? ORG_FORM_LABEL[company.org_form] ?? company.org_form : " "}
-                {company?.modules?.includes("taxi") ? " · Drosje" : ""}</span>
-            </span>
-          </Link>
-          <button className="ghost icon" aria-label="Logg ut" title="Logg ut" onClick={() => void signOut()}>
-            <LogOut size={20} />
-          </button>
-        </div>
-      </header>
+    <div className="shell">
+      <aside className="sidebar" aria-label="Sidemeny">
+        <Link to="/" className="brand" title="Alle selskaper"><LogoMark size={28} /><span className="serif">Bokbuzz</span></Link>
+        <Link to="opplasting" className="button primary capture-link"><Camera size={18} /> Nytt bilag</Link>
+        <NavLink to="oversikt" className="nav"><LayoutDashboard size={18} /> Oversikt</NavLink>
+        <NavLink to="innboks" className="nav"><Inbox size={18} /> Til kontroll{count ? <span className="count">{count}</span> : null}</NavLink>
+        <NavLink to="faktura" className="nav"><FileText size={18} /> Faktura</NavLink>
+        <NavLink to="bank" className="nav"><Landmark size={18} /> Bank</NavLink>
+        <div className="group">Regnskap</div>
+        <NavLink to="bilag" className="nav"><BookCheck size={18} /> Bokførte bilag</NavLink>
+        <NavLink to="rapport" className="nav"><PieChart size={18} /> Saldobalanse</NavLink>
+        <NavLink to="mva" className="nav"><Receipt size={18} /> MVA-melding</NavLink>
+        <NavLink to="lonn" className="nav"><Wallet size={18} /> Lønn</NavLink>
+        <div className="foot">Bokbuzz foreslår. Du bestemmer.</div>
+      </aside>
+
+      <div>
+        <header className="topbar">
+          <div className="inner">
+            <Link to="/" className="home-logo" aria-label="Bokbuzz, alle selskaper" style={{ display: "flex" }}><LogoMark size={28} /></Link>
+            <Link to="/" className="company-chip" title="Bytt selskap">
+              <span style={{ minWidth: 0 }}>
+                <span className="name" style={{ display: "block" }}>{company?.name ?? " "}</span>
+                <span className="form">{company ? ORG_FORM_LABEL[company.org_form] ?? company.org_form : " "}
+                  {company?.modules?.includes("taxi") ? " · Drosje" : ""}</span>
+              </span>
+            </Link>
+            <button className="ghost icon" aria-label="Logg ut" title="Logg ut" onClick={() => void signOut()}>
+              <LogOut size={20} />
+            </button>
+          </div>
+        </header>
+        <main className="page">
+          <Outlet />
+        </main>
+      </div>
+
       <nav className="tabs" aria-label="Hovedmeny">
-        <NavLink to="opplasting" className="capture"><Camera size={22} />Nytt bilag</NavLink>
+        <NavLink to="oversikt"><LayoutDashboard size={22} />Oversikt</NavLink>
         <NavLink to="innboks">
           <Inbox size={22} />Til kontroll
-          {pending?.length ? <span className="count">{pending.length}</span> : null}
+          {count ? <span className="count">{count}</span> : null}
         </NavLink>
-        <NavLink to="bank"><Landmark size={22} />Bank</NavLink>
-        <NavLink to="bilag"><BookCheck size={22} />Bokført</NavLink>
-        <NavLink to="rapport"><PieChart size={22} />Saldo</NavLink>
+        <NavLink to="opplasting" className="capture"><Camera size={22} />Nytt bilag</NavLink>
+        <NavLink to="faktura"><FileText size={22} />Faktura</NavLink>
+        <NavLink to="rapport" className={({ isActive }) => (isActive || inBooks ? "active" : "")}><PieChart size={22} />Regnskap</NavLink>
       </nav>
-      <main className="page">
-        <Outlet />
-      </main>
-    </>
+    </div>
   );
 }
