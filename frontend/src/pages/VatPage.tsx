@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { Download, Receipt, Send } from "lucide-react";
 import { Amount, ErrorBox, Loading, Notice, PageHead, YearSelect } from "../components/ui";
+import { VatSettlementCard } from "../components/VatSettlementCard";
 import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/money";
 import { useLoad } from "../lib/useLoad";
@@ -114,6 +115,8 @@ export default function VatPage() {
               </table>
             </div>
           </section>
+
+          <VatSettlementCard cid={cid} year={year} term={t} />
 
           <div className="stack-sm">
             <button className="block" onClick={() => void download()}>

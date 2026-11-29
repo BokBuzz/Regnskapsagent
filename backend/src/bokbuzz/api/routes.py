@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .. import audit, brreg, overview
 from ..bank import service as bank
+from ..compliance import opening_balance, saft, vat_settlement
 from ..documents import service as documents
 from ..errors import NotFound, ValidationFailed
 from ..invoicing import service as invoicing
@@ -381,6 +382,88 @@ def vat_return_xml(year: int, term: int, ctx: CompanyDep, services: ServicesDep)
     xml = vat_return.to_xml(draft, system_version="0.1.0", reference=f"{ctx.company_id}:{year}:{term}")
     return Response(content=xml, media_type="application/xml",
                     headers={"content-disposition": f'attachment; filename="mva-{year}-{term}.xml"'})
+
+
+class SettlementBody(BaseModel):
+    content_hash: str = Field(min_length=64, max_length=64)
+    confirm: bool
+
+
+@router.get("/companies/{company_id}/vat-returns/{year}/{term}/settlement")
+def get_vat_settlement(year: int, term: int, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return vat_settlement.get(conn, ctx.company_id, ctx.user_id, year, term)
+
+
+@router.post("/companies/{company_id}/vat-returns/{year}/{term}/settlement", status_code=201)
+def post_vat_settlement(year: int, term: int, body: SettlementBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return vat_settlement.post(conn, ctx.company_id, ctx.user_id, year, term, body.content_hash, body.confirm)
+
+
+# ---------------------------------------------------------------------------
+# Inngående balanse og SAF-T
+# ---------------------------------------------------------------------------
+class OpeningLineBody(BaseModel):
+    account: str = Field(pattern=r"^[12][0-9]{3,5}$")
+    amount_ore: int = Field(ge=-10**13, le=10**13)
+
+
+class OpeningBody(BaseModel):
+    lines: list[OpeningLineBody] = Field(min_length=2, max_length=300)
+
+
+class OpeningPostBody(OpeningBody):
+    content_hash: str = Field(min_length=64, max_length=64)
+    confirm: bool
+
+
+def _lines(body: OpeningBody) -> list[dict]:
+    return [ln.model_dump() for ln in body.lines]
+
+
+@router.get("/companies/{company_id}/opening-balance/{year}")
+def get_opening_balance(year: int, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return opening_balance.get(conn, ctx.company_id, ctx.user_id, year)
+
+
+@router.post("/companies/{company_id}/opening-balance/{year}/preview")
+def preview_opening_balance(year: int, body: OpeningBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return opening_balance.preview(conn, ctx.company_id, ctx.user_id, year, _lines(body))
+
+
+@router.post("/companies/{company_id}/opening-balance/{year}", status_code=201)
+def post_opening_balance(year: int, body: OpeningPostBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return opening_balance.post(conn, ctx.company_id, ctx.user_id, year, _lines(body), body.content_hash,
+                                    body.confirm)
+
+
+@router.get("/companies/{company_id}/saft/{year}")
+def saft_summary(year: int, ctx: CompanyDep, services: ServicesDep,
+                 month_from: Annotated[int, Query(ge=1, le=12)] = 1,
+                 month_to: Annotated[int, Query(ge=1, le=12)] = 12) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return saft.summary(conn, ctx.company_id, ctx.user_id, year, month_from, month_to)
+
+
+@router.get("/companies/{company_id}/saft/{year}/xml")
+def saft_xml(year: int, ctx: CompanyDep, services: ServicesDep,
+             contact: Annotated[str, Query(min_length=3, max_length=120)],
+             month_from: Annotated[int, Query(ge=1, le=12)] = 1,
+             month_to: Annotated[int, Query(ge=1, le=12)] = 12) -> Response:
+    with services.db.tx(ctx.user_id) as conn:
+        xml = saft.build_xml(conn, ctx.company_id, ctx.user_id, year, month_from, month_to, contact_name=contact)
+        company = conn.execute("select orgnr from bokbuzz.companies where id = %s", [ctx.company_id]).fetchone()
+        audit.record(conn, company_id=ctx.company_id, actor=ctx.user_id, event_type="saft.exported",
+                     entity_type="company", entity_id=ctx.company_id,
+                     payload={"year": year, "month_from": month_from, "month_to": month_to})
+    start, end = saft._period(year, month_from, month_to)
+    name = saft.filename(company["orgnr"], start, end)
+    return Response(content=xml, media_type="application/xml",
+                    headers={"content-disposition": f'attachment; filename="{name}"'})
 
 
 def _vat_client(services):

@@ -11,12 +11,14 @@ import InvoiceSettingsPage from "./pages/InvoiceSettingsPage";
 import InvoicesPage from "./pages/InvoicesPage";
 import LoginPage from "./pages/LoginPage";
 import MfaPage from "./pages/MfaPage";
+import OpeningBalancePage from "./pages/OpeningBalancePage";
 import OverviewPage from "./pages/OverviewPage";
 import PayrollPage from "./pages/PayrollPage";
 import PayrollRunPage from "./pages/PayrollRunPage";
 import PayslipPage from "./pages/PayslipPage";
 import ProposalPage from "./pages/ProposalPage";
 import ReportPage from "./pages/ReportPage";
+import SaftPage from "./pages/SaftPage";
 import UploadPage from "./pages/UploadPage";
 import VatPage from "./pages/VatPage";
 import VoucherPage from "./pages/VoucherPage";
@@ -47,6 +49,8 @@ export default function App() {
         <Route path="bank" element={<BankPage />} />
         <Route path="rapport" element={<ReportPage />} />
         <Route path="mva" element={<VatPage />} />
+        <Route path="inngaende-balanse" element={<OpeningBalancePage />} />
+        <Route path="saft" element={<SaftPage />} />
         <Route path="lonn" element={<PayrollPage />} />
         <Route path="lonn/:rid" element={<PayrollRunPage />} />
         <Route path="lonn/:rid/slipp/:eid" element={<PayslipPage />} />

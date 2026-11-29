@@ -14,7 +14,7 @@ export default function CompanyLayout() {
   const { data: pending } = useLoad(() => api.proposals(cid, "pending"), [api, cid, pathname.includes("/innboks")]);
   const count = pending?.length ?? 0;
   // «Regnskap» i bunnmenyen samler saldobalanse, bank, bokførte bilag, MVA og lønn.
-  const inBooks = /\/(rapport|bilag|mva|lonn|bank)(\/|$)/.test(pathname);
+  const inBooks = /\/(rapport|bilag|mva|lonn|bank|inngaende-balanse|saft)(\/|$)/.test(pathname);
 
   return (
     <div className="shell">

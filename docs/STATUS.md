@@ -94,6 +94,21 @@ Ingen databasemigrasjon i denne runden.
 Ikke med ennå: sending av faktura på e-post og EHF via aksesspunkt, purring og inkasso, delvis kreditering,
 utenlandsk valuta.
 
+## Runde 8 (30.11.2026): fase 3, lovkrav
+
+| Område | Hva | Testet |
+|---|---|---|
+| Inngående balanse | Saldoene fra forrige system per 1. januar, ført som ett bilag i egen serie (IB). Bare balansekontoer, ingen MVA, må gå i null (knapp fører differansen mot 2050). Forhåndsvisning med innholds-hash og bekreftelse. Én gjeldende IB per år; feil rettes ved reversering | 3 tester |
+| MVA-oppgjør | Etter terminslutt flyttes terminens MVA fra 2700/2710 til 2740 med ett bilag datert siste dag i terminen. Beløpet er det samme som i MVA-meldingen. Kan bare føres én gang per termin, og bare etter at brukeren har sett beløpene | 2 tester |
+| SAF-T Financial 1.40 | Nedlasting av hele året eller et månedsutvalg: hovedbokskontoer med inngående og utgående saldo, kunder med saldo på 1500, MVA-tabell og alle bilag med MVA-informasjon og kunde-ID. Skatteetaten: 1.40 er eneste gyldige format fra 1.1.2027 og kan brukes nå. Skjemaet ligger i `backend/tests/fixtures/saft`, og testene validerer filen mot det | 4 tester, validert mot XSD også med demodata |
+| Frontend | MVA-oppgjør på MVA-siden, egne sider for inngående balanse og SAF-T, lenket fra Regnskap | vitest (24), `tsc`, bygg, klikket gjennom i nettleser |
+
+**VERIFISER med regnskapsfører før første SAF-T-levering:** GroupingCategory (vi bruker RF-1167 for AS og RF-1175
+for ENK) og GroupingCode (kontonummeret), at MVA-informasjonen står på grunnlagslinjen, og at inngående balanse
+står som inngående saldo og ikke som transaksjon. Tidligere års resultat legges på 2050 i filen til årsoppgjøret er på plass.
+
+Ingen databasemigrasjon i denne runden.
+
 ## Gjenstår (neste runder)
 
 - **Fase 0 (eier):** rotere lekket legitimasjon, deaktivere n8n-webhooken, regnskapsfører starter
