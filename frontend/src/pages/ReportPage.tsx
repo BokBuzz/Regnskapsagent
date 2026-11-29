@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { BookCheck, CheckCircle2, Landmark, PieChart, Receipt, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { BookCheck, CheckCircle2, FileCode2, Landmark, Scale, PieChart, Receipt, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { DataTable } from "../components/DataTable";
 import { Amount, EmptyState, ErrorBox, Loading, PageHead, StatusBadge, YearSelect } from "../components/ui";
 import { useAuth } from "../lib/auth";
@@ -35,6 +35,8 @@ export default function ReportPage() {
         <Link className="button" to={`/c/${cid}/bilag`}><BookCheck size={16} /> Bokførte bilag</Link>
         <Link className="button" to={`/c/${cid}/mva`}><Receipt size={16} /> MVA-melding</Link>
         <Link className="button" to={`/c/${cid}/lonn`}><Wallet size={16} /> Lønn</Link>
+        <Link className="button" to={`/c/${cid}/inngaende-balanse`}><Scale size={16} /> Inngående balanse</Link>
+        <Link className="button" to={`/c/${cid}/saft`}><FileCode2 size={16} /> SAF-T</Link>
       </nav>
       <ErrorBox error={error} />
       {loading ? (

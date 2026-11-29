@@ -26,6 +26,8 @@ from .money import vat_amount
 POSTING_ROLES = frozenset({"owner", "accountant"})
 DEFAULT_SERIES = "B"
 REVERSAL_SERIES = "R"
+OPENING_SERIES = "IB"  # inngående balanse
+ALLOWED_SERIES = frozenset({DEFAULT_SERIES, OPENING_SERIES})
 VAT_TOLERANCE_ORE = 1  # avvik per linje mellom oppgitt og beregnet MVA (verifiser med regnskapsfører)
 
 
@@ -144,12 +146,15 @@ def post_voucher(
     approval_id: UUID,
     idempotency_key: str,
     document_id: UUID | None = None,
+    series: str = DEFAULT_SERIES,
 ) -> PostedVoucher:
     """Bokfører et godkjent bilag. Rekkefølgen følger designdokumentet:
     idempotens, lås dokument, rolle og godkjenning, åpen periode, kontoer og
     MVA, balanse, bilagsnummer, skriving. Databasen sjekker balanse, periode og
     uforanderlighet en gang til ved commit."""
     chash = content_hash(request)
+    if series not in ALLOWED_SERIES:
+        raise ValidationFailed(f"Ukjent bilagsserie {series}", code="invalid_series")
 
     # 1. Idempotens
     conn.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))",
@@ -207,7 +212,7 @@ def post_voucher(
         series = REVERSAL_SERIES
     else:
         lines = expand_lines(conn, company_id, request)
-        description, reverses, series = request.description, None, DEFAULT_SERIES
+        description, reverses = request.description, None
     voucher_date = request.voucher_date
     _require_open_period(conn, company_id, voucher_date)
 

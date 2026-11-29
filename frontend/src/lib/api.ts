@@ -406,6 +406,43 @@ export interface InvoiceSummary {
   content_hash: string;
 }
 
+export interface VatSettlement {
+  year: number;
+  term: number;
+  label: string;
+  date: string;
+  status: "posted" | "ready" | "term_not_ended" | "nothing";
+  voucher: { id: string; series: string; number: number; year: number; voucher_date: string } | null;
+  lines: { account: string; name: string; amount_ore: number }[];
+  to_pay_ore: number;
+  content_hash: string | null;
+}
+
+export interface OpeningBalance {
+  year: number;
+  date: string;
+  voucher: { id: string; series: string; number: number; voucher_date: string } | null;
+  lines: { account: string; name: string; amount_ore: number }[];
+  period_open: boolean;
+  accounts: { number: string; name: string; account_type: string }[];
+  equity_account: string;
+}
+
+export interface OpeningLine { account: string; amount_ore: number }
+
+export interface SaftSummary {
+  from: string;
+  to: string;
+  transactions: number;
+  lines: number;
+  accounts: number;
+  customers: number;
+  total_debit_ore: number;
+  total_credit_ore: number;
+  version: string;
+  checks: { severity: "error" | "warning" | "info"; message: string }[];
+}
+
 export interface Payslip {
   company: { name: string; orgnr: string };
   run: PayrollRun;
@@ -468,9 +505,36 @@ export class Api {
   async download(path: string): Promise<Blob> {
     const token = await this.token();
     const resp = await fetch(this.baseUrl + path, { headers: token ? { authorization: `Bearer ${token}` } : {} });
-    if (!resp.ok) throw new ApiError(resp.status, "error", "Kunne ikke laste ned filen");
+    if (!resp.ok) {
+      let code = "error";
+      let message = "Kunne ikke laste ned filen";
+      try {
+        const body = (await resp.json()) as { error?: string; message?: string };
+        code = body.error ?? code;
+        message = body.message ?? message;
+      } catch { /* ikke JSON */ }
+      throw new ApiError(resp.status, code, message);
+    }
     return resp.blob();
   }
+
+  vatSettlement = (cid: string, year: number, term: number) =>
+    this.request<VatSettlement>("GET", `/companies/${cid}/vat-returns/${year}/${term}/settlement`);
+  postVatSettlement = (cid: string, year: number, term: number, contentHash: string) =>
+    this.request<VatSettlement>("POST", `/companies/${cid}/vat-returns/${year}/${term}/settlement`,
+      { content_hash: contentHash, confirm: true });
+  openingBalance = (cid: string, year: number) =>
+    this.request<OpeningBalance>("GET", `/companies/${cid}/opening-balance/${year}`);
+  previewOpeningBalance = (cid: string, year: number, lines: OpeningLine[]) =>
+    this.request<{ content_hash: string; debit_ore: number; credit_ore: number }>(
+      "POST", `/companies/${cid}/opening-balance/${year}/preview`, { lines });
+  postOpeningBalance = (cid: string, year: number, lines: OpeningLine[], contentHash: string) =>
+    this.request<OpeningBalance>("POST", `/companies/${cid}/opening-balance/${year}`,
+      { lines, content_hash: contentHash, confirm: true });
+  saftSummary = (cid: string, year: number, from: number, to: number) =>
+    this.request<SaftSummary>("GET", `/companies/${cid}/saft/${year}?month_from=${from}&month_to=${to}`);
+  saftXml = (cid: string, year: number, from: number, to: number, contact: string) =>
+    this.download(`/companies/${cid}/saft/${year}/xml?month_from=${from}&month_to=${to}&contact=${encodeURIComponent(contact)}`);
 
   importBankStatement = (cid: string, file: File) => {
     const form = new FormData();
