@@ -35,7 +35,8 @@ def test_empty_company_has_zeroes(client, company, user):
     d = get(client, company, user, "2026-03-20")
     s = d["safe_to_spend"]
     assert (s["cash_ore"], s["reserved_ore"], s["available_ore"]) == (0, 0, 0)
-    assert d["tasks"] == {"to_review": 0, "needs_manual": 0, "bank_matches": 0, "missing_documents": 0}
+    assert d["tasks"] == {"to_review": 0, "needs_manual": 0, "bank_matches": 0, "missing_documents": 0,
+                          "overdue_invoices": 0}
     assert [m["month"] for m in d["year"]["months"]] == [1, 2, 3]
     assert [x["kind"] for x in d["deadlines"]] == ["vat_return"]  # ingen ansatte → ingen lønnsfrister
 

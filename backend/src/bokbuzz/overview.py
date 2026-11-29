@@ -138,6 +138,17 @@ def compute(conn: Conn, company_id: UUID, on: date) -> dict:
         [company_id],
     ).fetchone()["n"]
 
+    receivables = conn.execute(
+        "select count(*) filter (where i.due_date < %s)::int as overdue,"
+        " coalesce(sum(i.gross_ore - i.paid), 0)::bigint as outstanding from ("
+        "  select i.*, coalesce((select sum(p.amount_ore) from bokbuzz.invoice_payments p"
+        "   where p.invoice_id = i.id), 0) as paid from bokbuzz.invoices i"
+        "  where i.company_id = %s and i.status = 'issued' and i.kind = 'invoice'"
+        "  and not exists (select 1 from bokbuzz.invoices k where k.credits_invoice_id = i.id"
+        "                  and k.status = 'issued')) i where i.paid < i.gross_ore",
+        [on, company_id],
+    ).fetchone()
+
     deadlines = []
     if company["vat_registered"]:
         d = _next_vat_deadline(company["vat_term"], on)
@@ -164,6 +175,8 @@ def compute(conn: Conn, company_id: UUID, on: date) -> dict:
         },
         "year": {"year": on.year, "income_ore": income, "costs_ore": costs, "result_ore": result, "months": months},
         "tasks": {"to_review": counts["pending"], "needs_manual": counts["manual"],
-                  "bank_matches": counts["matches"], "missing_documents": missing},
+                  "bank_matches": counts["matches"], "missing_documents": missing,
+                  "overdue_invoices": receivables["overdue"]},
+        "receivables": {"outstanding_ore": receivables["outstanding"], "overdue_count": receivables["overdue"]},
         "deadlines": deadlines,
     }

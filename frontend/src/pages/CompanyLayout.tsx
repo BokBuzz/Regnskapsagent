@@ -1,5 +1,5 @@
 import { Link, NavLink, Outlet, useLocation, useParams } from "react-router-dom";
-import { BookCheck, Camera, Inbox, Landmark, LayoutDashboard, LogOut, PieChart, Receipt, Wallet } from "lucide-react";
+import { BookCheck, Camera, FileText, Inbox, Landmark, LayoutDashboard, LogOut, PieChart, Receipt, Wallet } from "lucide-react";
 import { LogoMark } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { useLoad } from "../lib/useLoad";
@@ -13,8 +13,8 @@ export default function CompanyLayout() {
   const { data: company } = useLoad(() => api.company(cid), [api, cid]);
   const { data: pending } = useLoad(() => api.proposals(cid, "pending"), [api, cid, pathname.includes("/innboks")]);
   const count = pending?.length ?? 0;
-  // «Regnskap» i bunnmenyen samler saldobalanse, bokførte bilag, MVA og lønn.
-  const inBooks = /\/(rapport|bilag|mva|lonn)(\/|$)/.test(pathname);
+  // «Regnskap» i bunnmenyen samler saldobalanse, bank, bokførte bilag, MVA og lønn.
+  const inBooks = /\/(rapport|bilag|mva|lonn|bank)(\/|$)/.test(pathname);
 
   return (
     <div className="shell">
@@ -23,6 +23,7 @@ export default function CompanyLayout() {
         <Link to="opplasting" className="button primary capture-link"><Camera size={18} /> Nytt bilag</Link>
         <NavLink to="oversikt" className="nav"><LayoutDashboard size={18} /> Oversikt</NavLink>
         <NavLink to="innboks" className="nav"><Inbox size={18} /> Til kontroll{count ? <span className="count">{count}</span> : null}</NavLink>
+        <NavLink to="faktura" className="nav"><FileText size={18} /> Faktura</NavLink>
         <NavLink to="bank" className="nav"><Landmark size={18} /> Bank</NavLink>
         <div className="group">Regnskap</div>
         <NavLink to="bilag" className="nav"><BookCheck size={18} /> Bokførte bilag</NavLink>
@@ -60,7 +61,7 @@ export default function CompanyLayout() {
           {count ? <span className="count">{count}</span> : null}
         </NavLink>
         <NavLink to="opplasting" className="capture"><Camera size={22} />Nytt bilag</NavLink>
-        <NavLink to="bank"><Landmark size={22} />Bank</NavLink>
+        <NavLink to="faktura"><FileText size={22} />Faktura</NavLink>
         <NavLink to="rapport" className={({ isActive }) => (isActive || inBooks ? "active" : "")}><PieChart size={22} />Regnskap</NavLink>
       </nav>
     </div>

@@ -27,9 +27,18 @@ def test_other_user_gets_404_on_every_company_route(client, app_db, user):
     posted = post_manual(app_db, victim, user, simple_draft())
     doc = client.post(f"/companies/{victim}/documents",
                       files={"file": ("a.jpg", fake_jpeg("v"), "image/jpeg")}, headers=auth(user)).json()
+    cust = client.post(f"/companies/{victim}/customers", json={"name": "Kunde AS"}, headers=auth(user)).json()
+    prod = client.post(f"/companies/{victim}/products", json={"name": "Time", "unit_price_ore": 100_000,
+                                                              "vat_code": "3", "account": "3000"},
+                       headers=auth(user)).json()
+    inv = client.post(f"/companies/{victim}/invoices", headers=auth(user), json={
+        "customer_id": cust["id"], "issue_date": "2026-03-01",
+        "lines": [{"description": "Arbeid", "quantity_milli": 1000, "unit_price_ore": 100_000, "vat_code": "3"}],
+    }).json()["invoice"]
     real_ids = {"voucher_id": posted.id, "document_id": doc["id"], "proposal_id": uuid.uuid4(),
                 "year": 2026, "month": 3, "match_id": uuid.uuid4(), "term": 1,
-                "employee_id": uuid.uuid4(), "run_id": uuid.uuid4()}
+                "employee_id": uuid.uuid4(), "run_id": uuid.uuid4(), "customer_id": cust["id"],
+                "product_id": prod["id"], "invoice_id": inv["id"]}
     attacker = uuid.uuid4()
     create_company(app_db, attacker)  # angriperen har et eget selskap
 
@@ -57,6 +66,10 @@ def test_other_user_gets_404_on_every_company_route(client, app_db, user):
                             [victim]).fetchone()["n"] == 1
         assert conn.execute("select count(*) n from bokbuzz.documents where company_id = %s",
                             [victim]).fetchone()["n"] == 1
+        row = conn.execute("select status from bokbuzz.invoices where company_id = %s", [victim]).fetchone()
+        assert row["status"] == "draft"
+        assert conn.execute("select name from bokbuzz.customers where company_id = %s",
+                            [victim]).fetchone()["name"] == "Kunde AS"
 
 
 @pytest.mark.parametrize("path", ["/companies/{other}/documents/{doc}", "/companies/{mine}/documents/{doc}"])

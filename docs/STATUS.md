@@ -79,6 +79,21 @@ fribeløp i sone 1a. **Migrasjon 0006 må kjøres i Supabase før denne koden ta
 
 Ingen databasemigrasjon i denne runden.
 
+## Runde 7 (29.11.2026): fase 2, fakturering
+
+| Område | Hva | Testet |
+|---|---|---|
+| Kunder og varer | Kunderegister med kundenummer fra 10001 og utestående per kunde, org.nr-oppslag i Enhetsregisteret. Vareliste med enhet, pris, MVA-sats og salgskonto | backend + isolasjonstest |
+| Faktura | Utkast kan endres og slettes. Utstedelse krever at brukeren har sett innholdet (innholds-hash + bekreftelse). Ved utstedelse får fakturaen fortløpende nummer og KID (MOD10, 8 siffer), avsender og kunde fryses, og den bokføres som 1500 mot salgskonto med utgående MVA. Utstedte fakturaer er låst i databasen | 17 tester |
+| Kreditnota | Full kreditering med årsak, eget nummer i samme serie, bokføres speilvendt. Originalen blir stående | |
+| Innbetaling | Manuell registrering (bank 1920 eller kontant 1900 mot 1500), og automatisk forslag når en innbetaling i kontoutskriften har KID som passer en utstedt faktura og beløpet stemmer. Når forslaget bokføres, markeres fakturaen som betalt | |
+| Status | Utkast, Ubetalt, Forfalt, Delbetalt, Betalt, Kreditert, Kreditnota. Oversikten viser forfalte fakturaer som oppgave | |
+| Frontend | Fakturaliste med nøkkeltall og filter, fakturaeditor med linjer og sum, utskriftsvennlig A4-faktura (skriv ut eller lagre som PDF fra nettleseren), kunder og varer, fakturainnstillinger. «Faktura» i sidemeny og bunnmeny; Bank nås fra Regnskap på mobil | vitest (23), `tsc`, bygg, skjermbilder mobil og PC |
+
+**Migrasjon 0007_invoicing.sql må kjøres i Supabase før merge** (først etter eiers ja).
+Ikke med ennå: sending av faktura på e-post og EHF via aksesspunkt, purring og inkasso, delvis kreditering,
+utenlandsk valuta.
+
 ## Gjenstår (neste runder)
 
 - **Fase 0 (eier):** rotere lekket legitimasjon, deaktivere n8n-webhooken, regnskapsfører starter

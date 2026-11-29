@@ -124,6 +124,7 @@ function Tasks({ cid, t }: { cid: string; t: Overview["tasks"] }) {
     { n: t.needs_manual, label: "Må fylles ut", to: "innboks", tone: "warn" },
     { n: t.bank_matches, label: "Koblinger å bekrefte", to: "bank", tone: "ai" },
     { n: t.missing_documents, label: "Mangler bilag", to: "bank", tone: "danger" },
+    { n: t.overdue_invoices, label: "Forfalte fakturaer", to: "faktura", tone: "danger" },
   ];
   if (items.every((i) => i.n === 0)) {
     return <div className="row" style={{ gap: 10, paddingTop: 6 }}><StatusBadge tone="ok">Alt er à jour</StatusBadge></div>;

@@ -288,9 +288,122 @@ export interface Overview {
     result_ore: number;
     months: { month: number; income_ore: number; costs_ore: number; result_ore: number }[];
   };
-  tasks: { to_review: number; needs_manual: number; bank_matches: number; missing_documents: number };
+  tasks: { to_review: number; needs_manual: number; bank_matches: number; missing_documents: number;
+    overdue_invoices: number };
+  receivables: { outstanding_ore: number; overdue_count: number };
   deadlines: { kind: "vat_return" | "a_melding" | "withholding"; title: string; detail: string; due: string;
     days_left: number; year?: number; term?: number }[];
+}
+
+export interface InvoiceSettings {
+  bank_account: string;
+  due_days: number;
+  email: string | null;
+  phone: string | null;
+  address_line: string | null;
+  postcode: string | null;
+  city: string | null;
+  footer_note: string | null;
+}
+
+export interface Customer {
+  id: string;
+  customer_no: number;
+  name: string;
+  orgnr: string | null;
+  email: string | null;
+  address_line: string | null;
+  postcode: string | null;
+  city: string | null;
+  balance_ore?: number;
+}
+export type CustomerInput = Omit<Customer, "id" | "customer_no" | "balance_ore">;
+
+export type Unit = "stk" | "time" | "km" | "dag" | "mnd" | "kg" | "m" | "l";
+
+export interface Product {
+  id: string;
+  name: string;
+  unit: Unit;
+  unit_price_ore: number;
+  vat_code: string | null;
+  account: string;
+  active: boolean;
+}
+export type ProductInput = Omit<Product, "id">;
+
+export type InvoiceStatus = "draft" | "unpaid" | "overdue" | "partly_paid" | "paid" | "credited" | "credit_note";
+
+export interface InvoiceRow {
+  id: string;
+  kind: "invoice" | "credit_note";
+  status: "draft" | "issued";
+  number: number | null;
+  kid: string | null;
+  customer_id: string;
+  customer_name: string;
+  customer_no: number;
+  issue_date: string;
+  due_date: string;
+  gross_ore: number | null;
+  amount_ore: number | null;
+  paid_ore: number;
+  outstanding_ore: number;
+  derived_status: InvoiceStatus;
+}
+
+export interface InvoiceLineInput {
+  product_id?: string | null;
+  description: string;
+  quantity_milli: number;
+  unit: Unit;
+  unit_price_ore: number;
+  vat_code: string | null;
+  account?: string | null;
+}
+
+export interface InvoiceInput {
+  customer_id: string;
+  issue_date?: string | null;
+  due_date?: string | null;
+  our_reference?: string | null;
+  their_reference?: string | null;
+  note?: string | null;
+  lines: InvoiceLineInput[];
+}
+
+export interface InvoiceLine extends InvoiceLineInput {
+  line_no: number;
+  account: string;
+  net_ore: number;
+  vat_ore: number;
+  vat_rate_bp: number;
+  gross_ore: number;
+}
+
+export interface InvoiceSummary {
+  invoice: {
+    id: string; kind: "invoice" | "credit_note"; status: "draft" | "issued"; number: number | null; kid: string | null;
+    customer_id: string; issue_date: string; due_date: string; our_reference: string | null;
+    their_reference: string | null; note: string | null; credit_reason: string | null; voucher_id: string | null;
+    issued_at: string | null;
+  };
+  status: InvoiceStatus;
+  customer: Customer;
+  seller: { name: string; orgnr: string; org_form?: string; vat_registered: boolean; bank_account?: string; email?: string | null;
+    phone?: string | null; address_line?: string | null; postcode?: string | null; city?: string | null;
+    footer_note?: string | null };
+  lines: InvoiceLine[];
+  totals: { net_ore: number; vat_ore: number; gross_ore: number;
+    vat_by_rate: { vat_code: string | null; rate_bp: number; base_ore: number; vat_ore: number }[] };
+  paid_ore: number;
+  outstanding_ore: number;
+  payments: { id: string; amount_ore: number; paid_date: string; method: "bank_kid" | "manual"; series: string;
+    voucher_number: number; year: number }[];
+  credit_note: { id: string; number: number } | null;
+  credits: { id: string; number: number } | null;
+  warnings: { code: string; blocking: boolean; message: string }[];
+  content_hash: string;
 }
 
 export interface Payslip {
@@ -333,6 +446,7 @@ export class Api {
       }
       throw new ApiError(resp.status, code, message);
     }
+    if (resp.status === 204) return undefined as T;
     return (await resp.json()) as T;
   }
 
@@ -427,6 +541,32 @@ export class Api {
   voucher = (cid: string, vid: string) => this.request<Voucher>("GET", `/companies/${cid}/vouchers/${vid}`);
   reverse = (cid: string, vid: string, reason: string) =>
     this.request<Voucher>("POST", `/companies/${cid}/vouchers/${vid}/reverse`, { reason, confirm: true });
+  invoiceSettings = (cid: string) => this.request<InvoiceSettings | null>("GET", `/companies/${cid}/invoice-settings`);
+  saveInvoiceSettings = (cid: string, s: InvoiceSettings) =>
+    this.request<InvoiceSettings>("PUT", `/companies/${cid}/invoice-settings`, s);
+  customers = (cid: string) => this.request<Customer[]>("GET", `/companies/${cid}/customers`);
+  createCustomer = (cid: string, c: CustomerInput) => this.request<Customer>("POST", `/companies/${cid}/customers`, c);
+  updateCustomer = (cid: string, id: string, c: CustomerInput) =>
+    this.request<Customer>("PUT", `/companies/${cid}/customers/${id}`, c);
+  products = (cid: string) => this.request<Product[]>("GET", `/companies/${cid}/products`);
+  createProduct = (cid: string, p: ProductInput) => this.request<Product>("POST", `/companies/${cid}/products`, p);
+  updateProduct = (cid: string, id: string, p: ProductInput) =>
+    this.request<Product>("PUT", `/companies/${cid}/products/${id}`, p);
+  invoices = (cid: string) => this.request<InvoiceRow[]>("GET", `/companies/${cid}/invoices`);
+  invoice = (cid: string, id: string) => this.request<InvoiceSummary>("GET", `/companies/${cid}/invoices/${id}`);
+  createInvoice = (cid: string, i: InvoiceInput) => this.request<InvoiceSummary>("POST", `/companies/${cid}/invoices`, i);
+  updateInvoice = (cid: string, id: string, i: InvoiceInput) =>
+    this.request<InvoiceSummary>("PUT", `/companies/${cid}/invoices/${id}`, i);
+  deleteInvoice = (cid: string, id: string) => this.request<void>("DELETE", `/companies/${cid}/invoices/${id}`);
+  issueInvoice = (cid: string, id: string, contentHash: string) =>
+    this.request<InvoiceSummary>("POST", `/companies/${cid}/invoices/${id}/issue`,
+      { content_hash: contentHash, confirm: true });
+  creditInvoice = (cid: string, id: string, reason: string, creditDate?: string) =>
+    this.request<InvoiceSummary>("POST", `/companies/${cid}/invoices/${id}/credit`,
+      { reason, credit_date: creditDate ?? null, confirm: true });
+  registerPayment = (cid: string, id: string, amountOre: number, paidDate: string, account: "1920" | "1900" = "1920") =>
+    this.request<InvoiceSummary>("POST", `/companies/${cid}/invoices/${id}/payments`,
+      { amount_ore: amountOre, paid_date: paidDate, account, confirm: true });
   overview = (cid: string) => this.request<Overview>("GET", `/companies/${cid}/overview`);
   trialBalance = (cid: string, from: string, to: string) =>
     this.request<{ accounts: { account: string; name: string; balance_ore: number }[]; total_ore: number }>(

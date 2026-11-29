@@ -563,3 +563,106 @@ a.card:hover, a.tile:hover { transform: translateY(-2px); box-shadow: 0 1px 2px 
 }
 @media (min-width: 640px) { .task-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (min-width: 1024px) { .ov-grid .task-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* =====================================================================
+   Fase 2: fakturering
+   ===================================================================== */
+h2.h3 { font-family: var(--sans); font-size: 1.02rem; font-weight: 650; letter-spacing: -0.01em; line-height: 1.3; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 14px; }
+.form-grid > .span-2 { grid-column: 1 / -1; }
+.form-grid label.check { margin: 0; }
+@media (max-width: 560px) { .form-grid.card, .card .form-grid { gap: 14px 10px; } }
+.m-only, .m-only-inline { display: none; }
+@media (max-width: 640px) { .m-only { display: inline; } .m-only-inline { display: inline-flex; } }
+
+/* Nøkkeltall som også er filterknapper */
+.kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.kpi { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; white-space: normal;
+  text-align: left; padding: 16px 18px; min-height: 0; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow); }
+.kpi .label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.kpi.on { border-color: var(--text); box-shadow: var(--ring); }
+.kpi.danger .amt { color: var(--st-danger); }
+@media (max-width: 640px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpis .kpi:last-child { display: none; }
+  .kpi { padding: 12px 14px; }
+  .kpi .amt.lg { font-size: 1.1rem; }
+}
+
+/* Segmentert filter */
+.seg { display: flex; gap: 4px; padding: 4px; background: var(--surface-2); border-radius: 12px; overflow-x: auto;
+  scrollbar-width: none; width: max-content; max-width: 100%; }
+.seg::-webkit-scrollbar { display: none; }
+.seg button { min-height: 36px; padding: 6px 14px; font-size: 0.86rem; border: 0; border-radius: 9px; color: var(--muted); gap: 6px; }
+.seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+
+/* Fakturalinjer i redigering */
+.inv-line { display: grid; gap: 10px 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "prod prod" "desc desc" "qty unit" "price vat" "sum del"; }
+.inv-line label { margin-bottom: 6px; }
+.inv-line .f-prod { grid-area: prod; } .inv-line .f-desc { grid-area: desc; } .inv-line .f-qty { grid-area: qty; }
+.inv-line .f-unit { grid-area: unit; } .inv-line .f-price { grid-area: price; } .inv-line .f-vat { grid-area: vat; }
+.inv-line .f-sum { grid-area: sum; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; padding-bottom: 4px; }
+.inv-line .f-del { grid-area: del; justify-self: end; align-self: end; }
+.inv-line input, .inv-line select { min-height: 46px; padding: 10px 12px; }
+@media (min-width: 900px) {
+  .inv-line { grid-template-columns: minmax(0, 2.4fr) 90px 100px 130px minmax(0, 1.5fr) 120px 46px;
+    grid-template-areas: "prod prod prod . . . ." "desc qty unit price vat sum del"; border: 0; padding: 0 0 14px;
+    border-bottom: 1px solid var(--border); border-radius: 0; }
+  .inv-line .f-sum { align-items: flex-end; padding-bottom: 12px; }
+  .inv-line .f-sum .small { display: none; }
+}
+.inv-totals { display: grid; gap: 6px; margin-left: auto; width: min(100%, 340px); }
+.inv-totals > div { display: flex; justify-content: space-between; gap: 12px; }
+.inv-totals > div > span:first-child { color: var(--muted); }
+.inv-totals .grand { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 4px; font-weight: 650; }
+.inv-totals .grand > span:first-child { color: var(--text); }
+.sticky-actions { padding: 4px 0; }
+
+/* Selve fakturaen: papir, A4-proporsjoner, rolig typografi */
+.invoice-doc { position: relative; overflow: hidden; background: #fffdf9; color: #1d1a16; border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow); padding: clamp(20px, 5vw, 56px); font-family: var(--sans);
+  font-size: 0.92rem; line-height: 1.5; display: grid; gap: 28px; }
+.invoice-doc .muted { color: #6b6357; }
+.invoice-doc .watermark { position: absolute; top: 38%; left: 50%; transform: translate(-50%, -50%) rotate(-18deg);
+  font-family: var(--serif); font-style: italic; font-size: clamp(4rem, 18vw, 9rem); color: rgb(160 120 40 / 0.09);
+  pointer-events: none; user-select: none; }
+.id-head { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; }
+.id-seller { font-family: var(--serif); font-size: 1.5rem; line-height: 1.1; margin-bottom: 6px; }
+.id-title { text-align: right; }
+.id-title h2 { font-size: clamp(1.6rem, 5vw, 2.3rem); }
+.label-sm { display: block; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.12em; color: #6b6357; margin-bottom: 4px; }
+.id-meta { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; }
+.id-facts { display: grid; grid-template-columns: auto auto; gap: 4px 18px; margin: 0; align-content: start; }
+.id-facts dt { color: #6b6357; } .id-facts dd { margin: 0; text-align: right; }
+.id-lines { width: 100%; border-collapse: collapse; }
+.id-lines th { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.1em; color: #6b6357; font-weight: 500;
+  text-align: left; padding: 8px 6px; border-bottom: 1.5px solid #1d1a16; }
+.id-lines th.right { text-align: right; }
+.id-lines td { padding: 10px 6px; border-bottom: 1px solid #e7e0d4; vertical-align: top; }
+.id-sum { display: grid; gap: 6px; margin-left: auto; width: min(100%, 360px); }
+.id-sum > div { display: flex; justify-content: space-between; gap: 16px; }
+.id-sum > div > span:first-child { color: #6b6357; }
+.id-sum .grand { border-top: 1.5px solid #1d1a16; padding-top: 10px; font-weight: 650; font-size: 1.1rem; }
+.id-sum .grand > span:first-child { color: #1d1a16; }
+.id-note { margin: 0; white-space: pre-wrap; }
+.id-pay { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; padding: 16px 18px; border-radius: 10px;
+  background: #f6efe2; border: 1px solid #eadfcb; }
+.id-pay .num { font-size: 1rem; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.id-foot { border-top: 1px solid #e7e0d4; padding-top: 14px; display: grid; gap: 2px; }
+@media (max-width: 640px) {
+  .id-meta { grid-template-columns: minmax(0, 1fr); }
+  .id-facts { grid-template-columns: auto 1fr; }
+  .id-pay { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .id-lines th:nth-child(3), .id-lines td:nth-child(3) { display: none; }
+  .id-lines { font-size: 0.85rem; }
+}
+@media print {
+  @page { size: A4; margin: 14mm; }
+  body { background: #fff !important; }
+  .invoice-doc { border: 0; box-shadow: none; padding: 0; border-radius: 0; font-size: 10.5pt; }
+  .invoice-doc .watermark { color: rgb(0 0 0 / 0.07); }
+  .id-pay { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page > .stack > :not(.invoice-doc) { display: none !important; }
+}

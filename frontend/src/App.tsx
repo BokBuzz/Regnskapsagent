@@ -4,6 +4,11 @@ import BankPage from "./pages/BankPage";
 import CompaniesPage from "./pages/CompaniesPage";
 import CompanyLayout from "./pages/CompanyLayout";
 import InboxPage from "./pages/InboxPage";
+import InvoiceEditPage from "./pages/InvoiceEditPage";
+import InvoicePage from "./pages/InvoicePage";
+import InvoiceRegistersPage from "./pages/InvoiceRegistersPage";
+import InvoiceSettingsPage from "./pages/InvoiceSettingsPage";
+import InvoicesPage from "./pages/InvoicesPage";
 import LoginPage from "./pages/LoginPage";
 import MfaPage from "./pages/MfaPage";
 import OverviewPage from "./pages/OverviewPage";
@@ -33,6 +38,12 @@ export default function App() {
         <Route path="innboks/:pid" element={<ProposalPage />} />
         <Route path="bilag" element={<VouchersPage />} />
         <Route path="bilag/:vid" element={<VoucherPage />} />
+        <Route path="faktura" element={<InvoicesPage />} />
+        <Route path="faktura/ny" element={<InvoiceEditPage />} />
+        <Route path="faktura/kunder" element={<InvoiceRegistersPage />} />
+        <Route path="faktura/innstillinger" element={<InvoiceSettingsPage />} />
+        <Route path="faktura/:iid" element={<InvoicePage />} />
+        <Route path="faktura/:iid/rediger" element={<InvoiceEditPage />} />
         <Route path="bank" element={<BankPage />} />
         <Route path="rapport" element={<ReportPage />} />
         <Route path="mva" element={<VatPage />} />

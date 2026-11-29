@@ -64,3 +64,45 @@ export function formatDateLong(iso: string): string {
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
   return `${d}. ${MONTHS_LONG[m - 1]} ${y}`;
 }
+
+/** Antall med inntil tre desimaler («2,5», «1 000», «0,125») til tusendeler. null hvis ugyldig eller 0. */
+export function parseQuantity(input: string): number | null {
+  const s = input.replace(/[\s\u00a0]/g, "").replace(",", ".");
+  if (!/^\d+(\.\d{1,3})?$/.test(s)) return null;
+  const [whole, frac = ""] = s.split(".");
+  const milli = Number(whole) * 1000 + Number(frac.padEnd(3, "0"));
+  return milli > 0 && Number.isSafeInteger(milli) ? milli : null;
+}
+
+/** Tusendeler til norsk tekst uten unødvendige desimaler: 2500 → «2,5». */
+export function formatQuantity(milli: number): string {
+  const sign = milli < 0 ? "−" : "";
+  const abs = Math.abs(milli);
+  const whole = Math.floor(abs / 1000).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  const frac = (abs % 1000).toString().padStart(3, "0").replace(/0+$/, "");
+  return `${sign}${whole}${frac ? "," + frac : ""}`;
+}
+
+/** Nettobeløp for en linje i øre, avrundet som i backend (halv øre bort fra null). */
+export function lineNet(quantityMilli: number, unitPriceOre: number): number {
+  const product = quantityMilli * unitPriceOre;
+  const rounded = Math.floor((Math.abs(product) + 500) / 1000);
+  return product < 0 ? -rounded : rounded;
+}
+
+/** Dagens dato (lokal tid) som ISO. */
+export function todayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export function addDaysIso(iso: string, days: number): string {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Øre til redigerbar tekst uten tusenskille: 123450 → «1234,50». */
+export function oreToInput(ore: number): string {
+  return `${Math.trunc(ore / 100)},${String(Math.abs(ore) % 100).padStart(2, "0")}`;
+}
