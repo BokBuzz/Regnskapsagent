@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
-  ArrowLeft, Briefcase, Check, ChevronRight, Copy, Inbox, Link2, Plus, Search, Trash2, Upload, UserPlus, Users,
+  ArrowLeft, Briefcase, Check, ChevronRight, Copy, Inbox, Link2, Plus, Search, Trash2, UserPlus, Users,
 } from "lucide-react";
 import { Avatar, EmptyState, ErrorBox, Loading, LogoMark, Notice, StatusBadge } from "../components/ui";
 import type { FirmClient, FirmInvitation, FirmRole } from "../lib/api";
@@ -73,6 +73,9 @@ function Clients({ fid }: { fid: string }) {
   }, [rows, q]);
   const toReview = rows.reduce((s, c) => s + c.to_review, 0);
   const uploads = rows.reduce((s, c) => s + c.uploads_7d, 0);
+  const waitingClients = rows.filter((c) => c.to_review > 0);
+  // Kontrollkøen: kunden med flest bilag først, samme rekkefølge som listen.
+  const next = [...waitingClients].sort((a, b) => b.to_review - a.to_review)[0];
 
   if (adding) return <Onboarding firmId={fid} onCancel={() => setAdding(false)} />;
 
@@ -80,16 +83,29 @@ function Clients({ fid }: { fid: string }) {
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow">Kunder</div>
-          <h1>God <em>arbeidsdag</em></h1>
+          <h1>Kunder</h1>
+          {rows.length > 0 && (
+            <p className="muted firm-summary">
+              {rows.length} kunder. {uploads} nye bilag de siste 7 dagene.
+            </p>
+          )}
         </div>
-        <button className="primary" onClick={() => setAdding(true)}><Plus size={18} /> Ny kunde</button>
+        <button onClick={() => setAdding(true)}><Plus size={18} /> Ny kunde</button>
       </div>
-      <div className="tiles firm-tiles">
-        <div className="tile"><div className="label">Kunder</div><div className="value">{rows.length}</div></div>
-        <div className="tile"><div className="label"><Inbox size={14} /> Til kontroll</div><div className="value">{toReview}</div></div>
-        <div className="tile"><div className="label"><Upload size={14} /> Nye bilag, 7 dager</div><div className="value">{uploads}</div></div>
-      </div>
+      {rows.length > 0 && (
+        <section className={`queue-card ${next ? "" : "clear"}`}>
+          <span className="queue-icon" aria-hidden>{next ? <Inbox size={22} /> : <Check size={22} />}</span>
+          <span className="grow">
+            <strong>{next ? `${toReview} bilag til kontroll` : "Alle bilag er kontrollert"}</strong>
+            <span>{next
+              ? `Hos ${waitingClients.length} ${waitingClients.length === 1 ? "kunde" : "kunder"}. Start med ${next.name}, som har ${next.to_review}.`
+              : "Nye bilag fra kundene dukker opp her."}</span>
+          </span>
+          {next && (
+            <Link className="button primary" to={`/c/${next.id}/innboks`}>Start kontroll</Link>
+          )}
+        </section>
+      )}
       <ErrorBox error={clients.error} />
       {clients.loading ? <Loading /> : rows.length === 0 ? (
         <EmptyState icon={<Briefcase size={28} />} title="Ingen kunder ennå"
@@ -128,7 +144,7 @@ function ClientRow({ c }: { c: FirmClient }) {
         </span>
       </span>
       <span className="client-badges">
-        {c.to_review > 0 && <StatusBadge tone="warn">{c.to_review} til kontroll</StatusBadge>}
+        {c.to_review > 0 && <span className="review-count" title="Til kontroll">{c.to_review} til kontroll</span>}
         {!c.has_customer && (
           <StatusBadge tone={c.open_invitations ? "info" : "neutral"} outline>
             {c.open_invitations ? "Kunden er invitert" : "Kunden er ikke invitert"}
@@ -163,7 +179,6 @@ function Staff({ fid, isAdmin }: { fid: string; isAdmin: boolean }) {
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow">Kontoret</div>
           <h1>Ansatte</h1>
         </div>
       </div>

@@ -9,7 +9,7 @@ const config: CapacitorConfig = {
   android: { allowMixedContent: false },
   ios: { contentInset: "always" },
   plugins: {
-    SplashScreen: { launchShowDuration: 600, backgroundColor: "#faf7f1", showSpinner: false },
+    SplashScreen: { launchShowDuration: 600, backgroundColor: "#f2f4f3", showSpinner: false },
   },
 };
 

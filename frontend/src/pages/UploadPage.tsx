@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowRight, Camera, CheckCircle2, CloudOff, FileUp, Lightbulb, XCircle } from "lucide-react";
 import { InstallHint } from "../components/InstallHint";
-import { ErrorBox, Notice, PageHead, StatusBadge, type Tone } from "../components/ui";
-import { formatDate } from "../lib/money";
+import { ErrorBox, Notice, StatusBadge, type Tone } from "../components/ui";
+import { docStep, stepLabels, whenSent } from "../lib/docStatus";
 import { useAuth } from "../lib/auth";
 import type { Api } from "../lib/api";
 import { compressImage } from "../lib/compress";
@@ -17,14 +17,6 @@ interface Result {
   queued?: boolean;
   text: string;
 }
-
-const DOC_STATUS: Record<string, [string, Tone]> = {
-  received: ["Mottatt", "neutral"],
-  extracted: ["Lest", "info"],
-  proposed: ["Hos regnskapsfører", "info"],
-  approved: ["Godkjent", "ok"],
-  posted: ["Bokført", "ok"],
-};
 
 let autoOpened = false; // kameraet åpnes automatisk bare én gang per oppstart av appen
 const AUTO_KEY = "bokbuzz.auto-camera";
@@ -55,6 +47,9 @@ export default function UploadPage() {
   const [error, setError] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(0);
   const [auto, setAuto] = useState(() => readAuto(true));
+  const [dragging, setDragging] = useState(false);
+  // På PC med mus: dra og slipp i søkeren, og klikk velger filer i stedet for kamera.
+  const desk = !native && typeof window !== "undefined" && !!window.matchMedia?.("(pointer: fine)").matches;
 
   const refreshQueue = useCallback(async () => {
     setWaiting((await queue.pending(cid)).length);
@@ -141,53 +136,88 @@ export default function UploadPage() {
   }, [native, company.data]);
 
   const lastOk = results.find((r) => r.ok);
+  const docs = sent.data ?? [];
+  const latest = docs[0];
+  const labels = stepLabels(uploader);
+  // Bilag som venter på nett vises som «siste» til de er sendt.
+  const queuedLatest = results[0]?.queued ? results[0] : null;
+  // Når listen over sendte bilag vises, står vellykkede opplastinger der. Her vises bare det som trenger blikk.
+  const earlier = queuedLatest ? docs.slice(0, 9) : docs.slice(1, 10);
+  const shownResults = results.filter((r) => r !== queuedLatest
+    && (!showSent || !r.ok || r.queued || r.text.startsWith("Allerede")));
 
   return (
-    <div className="stack">
-      <PageHead eyebrow={uploader ? company.data?.name : "Nytt bilag"} title={<>Hva har du <em>kjøpt?</em></>} />
-      {uploader && !native && <InstallHint />}
-      <section className="capture-card stack">
-        <span className="avatar honey" style={{ width: 52, height: 52, borderRadius: 16, background: "var(--honey)", color: "var(--ink)" }}>
-          <Camera size={26} />
+    <div className="stack upload">
+      <div className="upload-head">
+        <h1>Send bilag</h1>
+      </div>
+
+      <button type="button" className={`viewfinder ${dragging ? "drag" : ""}`} disabled={busy}
+        onClick={() => (desk ? files.current?.click() : void takePhoto())}
+        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => { e.preventDefault(); setDragging(false); void send(Array.from(e.dataTransfer.files)); }}>
+        <span className="vf-corners" aria-hidden><i /><i /><i /><i /></span>
+        <span className="vf-lens" aria-hidden>
+          {busy ? <span className="spinner" /> : desk ? <FileUp size={30} strokeWidth={1.75} /> : <Camera size={30} strokeWidth={1.75} />}
         </span>
-        <h2>Ta bilde av<br /><em>kvitteringen.</em></h2>
-        <p>Eller velg PDF og bilder fra telefonen. Vi leser dato, beløp, leverandør og MVA for deg.</p>
-        <div className="row">
-          <button className="honey" disabled={busy} onClick={() => void takePhoto()}>
-            {busy ? <span className="spinner" /> : <Camera size={20} />} {lastOk ? "Ta bilde av neste" : "Ta bilde"}
-          </button>
-          <button disabled={busy} onClick={() => files.current?.click()}>
-            <FileUp size={20} /> Velg filer
-          </button>
-        </div>
-        <input ref={camera} type="file" accept="image/*" capture="environment" hidden
-          onChange={(e) => void send(Array.from(e.target.files ?? []))} />
-        <input ref={files} type="file" accept="image/jpeg,image/png,image/webp,image/heic,application/pdf"
-          multiple hidden onChange={(e) => void send(Array.from(e.target.files ?? []))} />
-      </section>
+        <span className="vf-title">
+          {busy ? "Sender …" : desk ? "Slipp bilag her" : lastOk ? "Ta bilde av neste" : "Ta bilde av kvitteringen"}
+        </span>
+        <span className="vf-sub">
+          {desk ? "Eller klikk for å velge bilder og PDF. Vi leser dato, beløp, leverandør og MVA."
+            : "Få med hele lappen. Vi leser dato, beløp, leverandør og MVA."}
+        </span>
+      </button>
+      {!desk && (
+        <button type="button" className="block" disabled={busy} onClick={() => files.current?.click()}>
+          <FileUp size={20} /> Velg bilder eller PDF
+        </button>
+      )}
+      <input ref={camera} type="file" accept="image/*" capture="environment" hidden
+        onChange={(e) => void send(Array.from(e.target.files ?? []))} />
+      <input ref={files} type="file" accept="image/jpeg,image/png,image/webp,image/heic,application/pdf"
+        multiple hidden onChange={(e) => void send(Array.from(e.target.files ?? []))} />
+
       <ErrorBox error={error} />
+      {uploader && !native && <InstallHint />}
       {waiting > 0 && (
-        <div className="alert warn queue-bar">
-          <CloudOff size={18} aria-hidden />
-          <span className="grow">{waiting === 1 ? "Ett bilag venter" : `${waiting} bilag venter`} på nett og sendes automatisk.</span>
-          <button className="ghost small-btn" onClick={() => void flush()}>Prøv nå</button>
+        <div className="queue-bar" role="status">
+          <CloudOff size={20} aria-hidden />
+          <span className="grow">
+            <strong>{waiting === 1 ? "Ett bilag" : `${waiting} bilag`} venter på nett</strong>
+            <span>Det ligger trygt på telefonen og sendes av seg selv.</span>
+          </span>
+          <button className="small-btn" onClick={() => void flush()}>Prøv nå</button>
         </div>
       )}
-      {results.length > 0 && (
-        <div className="card list">
-          {results.map((r, i) => (
-            <div key={i} className="item" style={{ display: "flex", gap: 12, alignItems: "center", padding: 12 }}>
-              <span className={`avatar sm ${r.ok ? "" : "honey"}`}
-                style={r.queued ? { background: "var(--warn-bg)", color: "var(--warn)" } : r.ok ? { background: "var(--ok-bg)", color: "var(--ok)" } : undefined}>
-                {r.queued ? <CloudOff size={18} /> : r.ok ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
-              </span>
-              <span className="grow">
-                <span className="title" style={{ display: "block" }}>{r.name}</span>
-                <span className="sub">{r.text}</span>
-              </span>
-            </div>
+
+      {(queuedLatest || latest) && (
+        <section className="stub" aria-label="Siste bilag">
+          <div className="stub-head">
+            <span className="grow">
+              <span className="stub-kicker">Siste bilag</span>
+              <span className="stub-name">{queuedLatest ? queuedLatest.name : latest!.original_filename ?? "Bilag"}</span>
+            </span>
+            <span className="stub-when">{queuedLatest ? "venter på nett" : whenSent(latest!.created_at)}</span>
+          </div>
+          {!queuedLatest && latest!.scan_status === "infected" ? (
+            <StatusBadge tone="danger">Stoppet: mulig virus</StatusBadge>
+          ) : (
+            <Steps step={queuedLatest ? 0 : docStep(latest!.status)} labels={labels} />
+          )}
+        </section>
+      )}
+
+      {shownResults.length > 0 && (
+        <ul className="sent-now" aria-label="Sendt nå">
+          {shownResults.map((r, i) => (
+            <li key={i} className={r.queued ? "queued" : r.ok ? "ok" : "bad"}>
+              {r.queued ? <CloudOff size={18} aria-hidden /> : r.ok ? <CheckCircle2 size={18} aria-hidden /> : <XCircle size={18} aria-hidden />}
+              <span className="grow"><strong>{r.name}</strong><span>{r.text}</span></span>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
       {results.some((r) => r.ok && !r.queued) && uploader && (
         <Notice kind="ok">Takk! Regnskapsføreren ser bilagene i sin innboks.</Notice>
@@ -197,35 +227,32 @@ export default function UploadPage() {
           Gå til kontroll <ArrowRight size={18} />
         </Link>
       )}
-      {showSent && (sent.data ?? []).length > 0 && (
-        <section className="card stack" style={{ padding: 0 }}>
-          <h2 style={{ padding: "16px 18px 0" }}>{uploader ? "Sendt til regnskapsfører" : "Siste bilag"}</h2>
-          <div className="list" style={{ padding: "0 18px" }}>
-            {sent.data!.slice(0, 10).map((d) => {
+
+      {showSent && earlier.length > 0 && (
+        <section className="earlier">
+          <h2 className="h3">{uploader ? "Sendt til regnskapsfører" : "Tidligere bilag"}</h2>
+          <ul>
+            {earlier.map((d) => {
               const [label, tone]: [string, Tone] = d.scan_status === "infected" ? ["Stoppet: mulig virus", "danger"]
-                : DOC_STATUS[d.status] ?? ["Mottatt", "neutral"];
+                : docTone(d.status, uploader);
               return (
-                <div key={d.id} className="item">
-                  <span className="grow" style={{ minWidth: 0 }}>
-                    <span className="title" style={{ display: "block", fontSize: "1rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {d.original_filename ?? "Bilag"}
-                    </span>
-                    <span className="sub">{formatDate(d.created_at)}</span>
+                <li key={d.id}>
+                  <span className="grow">
+                    <span className="name">{d.original_filename ?? "Bilag"}</span>
+                    <span className="when">{whenSent(d.created_at)}</span>
                   </span>
                   <StatusBadge tone={tone}>{label}</StatusBadge>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         </section>
       )}
-      <div className="card tinted row" style={{ alignItems: "flex-start", flexWrap: "nowrap" }}>
-        <Lightbulb size={20} style={{ color: "var(--warn)", flex: "none", marginTop: 2 }} />
-        <p className="small muted" style={{ lineHeight: 1.7 }}>
-          <strong style={{ color: "var(--text)" }}>Tips:</strong> Legg kvitteringen på et mørkt underlag og få med hele
-          lappen. Originalen lagres i fem år, slik bokføringsloven krever.
-        </p>
-      </div>
+
+      <p className="upload-tip">
+        <Lightbulb size={18} aria-hidden />
+        <span>Legg kvitteringen på et mørkt underlag. Originalen lagres i fem år, slik bokføringsloven krever.</span>
+      </p>
       {native && (
         <label className="check">
           <input type="checkbox" checked={auto} onChange={(e) => {
@@ -236,5 +263,25 @@ export default function UploadPage() {
         </label>
       )}
     </div>
+  );
+}
+
+function docTone(status: string, uploader: boolean): [string, Tone] {
+  const step = docStep(status);
+  const label = stepLabels(uploader)[Math.max(step, 1) - 1];
+  return [label, step === 4 ? "ok" : step === 3 ? "info" : "neutral"];
+}
+
+/** Fire steg fra sendt til bokført. Steget bilaget står på er markert, de neste er tomme. */
+function Steps({ step, labels }: { step: number; labels: string[] }) {
+  return (
+    <ol className="steps-line" aria-label={step === 0 ? "Venter på nett" : `Status: ${labels[step - 1]}`}>
+      {labels.map((l, i) => (
+        <li key={l} className={i + 1 < step ? "done" : i + 1 === step ? "now" : ""}
+          aria-current={i + 1 === step ? "step" : undefined}>
+          <span className="dot" aria-hidden />{l}
+        </li>
+      ))}
+    </ol>
   );
 }

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Camera, CheckCheck, ShieldCheck, Sparkles } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { ErrorBox, Logo, Notice } from "../components/ui";
 import { useAuth } from "../lib/auth";
 
@@ -28,15 +28,24 @@ export default function LoginPage() {
   }
 
   const hero = (
-    <header className="hero">
-      <div className="stack">
-        <Logo />
-        <h1 style={{ marginTop: 40 }}>Regnskap.<br /><em>Endelig enkelt.</em></h1>
-        <p className="lede">Regnskapsprogram for enkeltpersonforetak og aksjeselskap.</p>
-        <p className="lede">Du tar bildet. KI-en gjør forarbeidet. Du bokfører.</p>
-        <div className="dusk-card">
-          <span className="mono">Bilag B1 · 625,00 kr</span>
-          <span className="serif">Kvittering.<br /><em>Bokført.</em></span>
+    <header className="login-hero">
+      <Logo size={26} />
+      <h1>Ta bilde av kvitteringen. Bokbuzz gjør resten klart.</h1>
+      <p className="lede">Regnskapsprogram for enkeltpersonforetak og aksjeselskap. KI-en foreslår konto og MVA, du kontrollerer og bokfører.</p>
+      <div className="login-demo" aria-hidden>
+        <div className="stub">
+          <div className="stub-head">
+            <span className="grow">
+              <span className="stub-kicker">Rema 1000 Grünerløkka</span>
+              <span className="stub-name">349,00 kr · konto 6800</span>
+            </span>
+            <span className="stub-when">B-114</span>
+          </div>
+          <ol className="steps-line">
+            {["Sendt", "Lest", "Kontrollert", "Bokført"].map((l, i) => (
+              <li key={l} className={i < 3 ? "done" : "now"}><span className="dot" />{l}</li>
+            ))}
+          </ol>
         </div>
       </div>
     </header>
@@ -44,9 +53,9 @@ export default function LoginPage() {
 
   if (auth.mode === "dev") {
     return (
-      <>
+      <div className="login">
         {hero}
-        <main className="narrow stack">
+        <main className="login-main stack">
           <div className="card stack">
             <Notice kind="warn">Lokal modus. Lag et token med <code>python -m bokbuzz.devtoken</code>.</Notice>
             <div>
@@ -58,18 +67,23 @@ export default function LoginPage() {
             </button>
           </div>
         </main>
-      </>
+      </div>
     );
   }
 
   return (
-    <>
+    <div className="login">
       {hero}
-      <main className="narrow stack">
+      <main className="login-main stack">
         <form className="card stack" onSubmit={submit}>
-          <h2>{mode === "in" ? <>Logg <em>inn</em></> : <>Opprett <em>konto</em></>}</h2>
+          <div className="seg login-seg" role="tablist" aria-label="Logg inn eller opprett konto">
+            <button type="button" role="tab" aria-selected={mode === "in"} className={mode === "in" ? "on" : ""}
+              onClick={() => { setMode("in"); setError(null); }}>Logg inn</button>
+            <button type="button" role="tab" aria-selected={mode === "up"} className={mode === "up" ? "on" : ""}
+              onClick={() => { setMode("up"); setError(null); }}>Ny bruker</button>
+          </div>
           <div>
-            <label htmlFor="email">E-post</label>
+            <label htmlFor="email">E-postadresse</label>
             <input id="email" type="email" autoComplete="email" placeholder="navn@firma.no" required value={email}
               onChange={(e) => setEmail(e.target.value)} />
           </div>
@@ -85,22 +99,14 @@ export default function LoginPage() {
           <button className="primary block" type="submit" disabled={busy}>
             {mode === "in" ? "Logg inn" : "Opprett konto"}
           </button>
-          <button type="button" className="ghost block" onClick={() => setMode(mode === "in" ? "up" : "in")}>
-            {mode === "in" ? "Ny bruker? Opprett konto" : "Har du konto? Logg inn"}
-          </button>
         </form>
-        <div className="steps">
-          <div className="step"><b>1</b><span className="grow">Ta bilde av kvitteringen</span><Camera size={20} /></div>
-          <div className="step"><b>2</b><span className="grow">KI-en foreslår konto og MVA</span><Sparkles size={20} /></div>
-          <div className="step"><b>3</b><span className="grow">Du kontrollerer og bokfører</span><CheckCheck size={20} /></div>
-        </div>
-        <p className="muted small row" style={{ gap: 8 }}>
-          <ShieldCheck size={16} /> Data lagres i EU. Tofaktor-innlogging er påkrevd.
+        <p className="muted small row" style={{ gap: 8, flexWrap: "nowrap" }}>
+          <ShieldCheck size={16} style={{ flex: "none" }} /> Data lagres i EU. Tofaktor-innlogging er påkrevd.
         </p>
         <p className="muted small legal-links">
-          <a href="/personvern">Personvern</a> · <a href="/vilkar">Vilkår</a> · <a href="/databehandleravtale">Databehandleravtale</a>
+          <a href="/personvern">Personvern</a><a href="/vilkar">Vilkår</a><a href="/databehandleravtale">Databehandleravtale</a>
         </p>
       </main>
-    </>
+    </div>
   );
 }
