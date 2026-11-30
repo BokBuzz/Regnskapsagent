@@ -15,8 +15,8 @@ export const PROVIDER = {
   orgNr: null as string | null,
   /** Adressen som oppgis som «trader»-adresse i EU. Kan være en postboks med dokumentasjon. */
   address: "Nordre Hallset veg 53, Trondheim",
-  supportEmail: "kundeservice@bokbuzz.no",
-  privacyEmail: "kundeservice@bokbuzz.no",
+  supportEmail: "merhawi@bokbuzz.no",
+  privacyEmail: "merhawi@bokbuzz.no",
   phone: "+47 459 28 588",
 };
 
