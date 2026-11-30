@@ -11,7 +11,7 @@
 export const PROVIDER = {
   kind: "privatperson" as "privatperson" | "enk" | "as",
   /** Fullt juridisk navn, slik det står i Apple- og Google-kontoen. Vises som utvikler/selger i butikkene. */
-  legalName: "[Fullt navn]",
+  legalName: "Merhawi Okbay",
   orgNr: null as string | null,
   /** Adressen som oppgis som «trader»-adresse i EU. Kan være en postboks med dokumentasjon. */
   address: "Nordre Hallset veg 53, Trondheim",
