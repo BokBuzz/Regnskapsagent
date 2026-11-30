@@ -56,6 +56,9 @@ jobs:
         run: pytest -q
       - name: Bygg container
         run: docker build -t bokbuzz-backend .
+      - name: Containeren starter (uten dev-pakker)
+        # Fanger manglende kjøretidsavhengigheter før de når Cloud Run.
+        run: docker run --rm --entrypoint python bokbuzz-backend -c "import bokbuzz.main, bokbuzz.worker"
 
   terraform:
     runs-on: ubuntu-latest
