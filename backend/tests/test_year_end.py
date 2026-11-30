@@ -92,7 +92,8 @@ def test_depreciation_and_year_close_as(client, app_db, user):
                     json={"content_hash": y2["content_hash"], "tax_ore": 0, "confirm": True})
     assert r.status_code == 409
     csv = client.get(base(company) + "/year-end/2025/specification?format=csv", headers=auth(user))
-    assert csv.status_code == 200 and "8960;Overføringer annen egenkapital" in csv.text
+    assert csv.status_code == 200
+    assert "8800;Disponering av årets overskudd/dekning av årets underskudd;150000,00;8960;" in csv.text
 
 
 def test_year_close_enk_has_no_tax_and_current_year_cannot_close(client, app_db, user):

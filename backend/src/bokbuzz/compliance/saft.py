@@ -14,7 +14,7 @@ Prinsipper:
 - Kundereskontro: kunder med fakturaer, og CustomerID på 1500-linjer fra faktura og innbetaling.
 
 VERIFISER med regnskapsfører og Skatteetatens validator før første levering:
-GroupingCategory/GroupingCode (vi bruker næringsoppgavens kategori og kontonummeret som kode),
+GroupingCategory/GroupingCode (næringsspesifikasjonens kategori og kode per konto, se yearend/naering.py),
 plassering av MVA-informasjon, og behandling av inngående balanse.
 """
 
@@ -106,8 +106,9 @@ def collect(conn: Conn, company_id: UUID, actor: UUID, year: int, month_from: in
         movement[ln["account_number"]] += ln["amount_ore"]
     used = set(opening) | set(movement)
     accounts = conn.execute(
-        "select number, name, saft_standard_account, grouping_code from bokbuzz.accounts"
-        " where company_id = %s and number = any(%s) order by number", [company_id, sorted(used)]).fetchall()
+        "select a.number, a.name, a.saft_standard_account, a.grouping_code, g.category as grouping_category"
+        " from bokbuzz.accounts a left join bokbuzz.grouping_codes g on g.code = a.grouping_code"
+        " where a.company_id = %s and a.number = any(%s) order by a.number", [company_id, sorted(used)]).fetchall()
 
     # Kundereskontro: hvilket bilag hører til hvilken kunde
     voucher_customer: dict[UUID, int] = {}
@@ -247,8 +248,12 @@ def build_xml(conn: Conn, company_id: UUID, actor: UUID, year: int, month_from: 
         el = _sub(gla, "Account")
         _sub(el, "AccountID", a["number"])
         _sub(el, "AccountDescription", a["name"])
-        _sub(el, "GroupingCategory", category)
-        _sub(el, "GroupingCode", a["grouping_code"] or a["number"][:4])
+        if a["grouping_category"]:  # næringsspesifikasjonens kategori og kode (Skatteetatens kodeliste)
+            _sub(el, "GroupingCategory", a["grouping_category"])
+            _sub(el, "GroupingCode", a["grouping_code"])
+        else:
+            _sub(el, "GroupingCategory", category)
+            _sub(el, "GroupingCode", a["number"][:4])
         _sub(el, "AccountType", "GL")
         o = d["opening"].get(a["number"], 0)
         _balance(el, "Opening", o)

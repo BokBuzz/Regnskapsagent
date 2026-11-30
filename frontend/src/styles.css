@@ -737,3 +737,16 @@ h2.h3 { font-family: var(--sans); font-size: 1.02rem; font-weight: 650; letter-s
   .deadline > .grow { flex: 1 1 calc(100% - 66px); min-width: 0; }
   .deadline > .status { margin-left: 66px; margin-top: 0; }
 }
+
+/* Næringsspesifikasjon: kontoene under en post, med valg av post */
+.dt.spec tr.sub-row td { background: color-mix(in srgb, var(--surface-2) 55%, transparent); font-size: 0.88rem; padding-top: 8px; padding-bottom: 8px; }
+.spec-select { display: block; margin-top: 6px; width: 100%; max-width: 420px; min-height: 36px; padding: 4px 10px; font-size: 0.85rem; }
+.dt.spec tfoot tr + tr td { border-top: 0; padding-top: 6px; }
+.dt.spec tfoot tr:last-child td { font-family: var(--serif); font-size: 1.1rem; }
+.dt.spec .spec-code { display: none; }
+@media (max-width: 560px) {
+  .dt.spec th:first-child, .dt.spec td:first-child { display: none; }
+  .dt.spec th, .dt.spec td { padding-left: 8px; padding-right: 8px; }
+  .dt.spec .spec-code { display: inline; }
+  .dt.spec td.right { white-space: nowrap; }
+}

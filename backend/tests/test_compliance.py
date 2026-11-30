@@ -175,7 +175,8 @@ def test_saft_file_is_valid_and_balanced(client, app_db, user, schema):
     acc = {a.findtext("s:AccountID", namespaces=NS): a for a in doc.xpath("//s:Account", namespaces=NS)}
     assert acc["1920"].findtext("s:OpeningDebitBalance", namespaces=NS) == "150000.00"
     assert acc["2050"].findtext("s:OpeningCreditBalance", namespaces=NS) == "163000.00"
-    assert acc["3000"].findtext("s:GroupingCategory", namespaces=NS) == "RF-1167"
+    assert acc["3000"].findtext("s:GroupingCategory", namespaces=NS) == "salgsinntekt"
+    assert acc["2050"].findtext("s:GroupingCode", namespaces=NS) == "2050"
 
     def total(path):
         return sum(float(x.text) for x in doc.xpath(path, namespaces=NS))
@@ -220,7 +221,7 @@ def test_saft_previous_year_result_goes_to_equity(client, app_db, user, schema):
     acc = {a.findtext("s:AccountID", namespaces=NS): a for a in doc.xpath("//s:Account", namespaces=NS)}
     assert acc["3000"].findtext("s:OpeningDebitBalance", namespaces=NS) == "0.00"
     assert acc["2050"].findtext("s:OpeningCreditBalance", namespaces=NS) == "10000.00"
-    assert acc["3000"].findtext("s:GroupingCategory", namespaces=NS) == "RF-1175"
+    assert acc["1920"].findtext("s:GroupingCategory", namespaces=NS) == "balanseverdiForOmloepsmiddel"
 
 
 def test_saft_requires_contact_name_and_membership(client, company, user):

@@ -30,7 +30,8 @@ export default function InboxPage() {
     a.created_at.localeCompare(b.created_at),
   );
   const ready = items.filter(bulkReady);
-  const waiting = (docs.data ?? []).filter((d) => d.status === "received").length;
+  const quarantined = (docs.data ?? []).filter((d) => d.scan_status === "infected");
+  const waiting = (docs.data ?? []).filter((d) => d.status === "received" && d.scan_status !== "infected").length;
   const reload = () => { void pending.reload(); void manual.reload(); void docs.reload(); };
 
   function toggle(id: string) {
@@ -85,6 +86,13 @@ export default function InboxPage() {
         }
       />
       <ErrorBox error={error ?? pending.error ?? manual.error} />
+      {quarantined.length > 0 && (
+        <Notice kind="error">
+          <strong>{quarantined.length === 1 ? "Ett bilag" : `${quarantined.length} bilag`} er stoppet av virusskanningen</strong>
+          {" "}og blir ikke lest eller vist: {quarantined.map((d) => d.original_filename ?? "uten navn").join(", ")}.
+          Be avsenderen sende bilaget på nytt, gjerne som bilde eller ny PDF.
+        </Notice>
+      )}
       {waiting > 0 && (
         <div className="alert">
           <Loader2 size={18} className="spinner" style={{ border: 0 }} />

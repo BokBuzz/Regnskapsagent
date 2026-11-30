@@ -147,6 +147,18 @@ Invitasjoner sendes på e-post når disse miljøvariablene er satt på API-tjene
 | `BOKBUZZ_SMTP_USER` / `BOKBUZZ_SMTP_PASSWORD` | Legg passordet i Secret Manager, ikke i klartekst |
 | `BOKBUZZ_MAIL_FROM` | `Bokbuzz <no-reply@bokbuzz.no>` (domenet må ha SPF og DKIM hos leverandøren) |
 
+## Virusskanning (ClamAV)
+
+Bilag skannes av arbeideren før KI leser dem. Slå det på i Terraform:
+
+    clamav_enabled = true          # i terraform.tfvars
+    terraform apply
+
+Da får arbeideren en ekstra container (`clamav`, 1 vCPU og 3 GiB, alltid på, omtrent 600–700 kr i måneden i Cloud Run)
+og miljøvariabelen `BOKBUZZ_CLAMD_HOST=localhost`. Første oppstart tar et par minutter mens signaturene lastes.
+Uten skanning får nye bilag status «ikke skannet». Infiserte bilag blir liggende i bøtta (oppbevaringslåsen),
+men kan ikke leses av KI eller lastes ned.
+
 ## Regnskapskontor
 
 Et nytt regnskapskontor opprettes av Bokbuzz:

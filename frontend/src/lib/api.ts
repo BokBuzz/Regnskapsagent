@@ -57,6 +57,9 @@ export interface DocumentRow {
   original_filename: string | null;
   mime_type: string;
   status: string;
+  /** Virusskanning: pending, clean, infected (karantene) eller not_scanned. */
+  scan_status: string;
+  scan_signature: string | null;
   created_at: string;
 }
 
@@ -350,6 +353,34 @@ export interface Account {
   name: string;
   account_type: string;
   default_vat_code: string | null;
+  grouping_code?: string | null;
+}
+
+export interface GroupingCode {
+  code: string;
+  category: string;
+  name: string;
+}
+
+export interface NaeringPost {
+  code: string;
+  name: string;
+  category: string;
+  heading: string;
+  section: "resultat" | "balanse" | "disponering";
+  amount_ore: number;
+  accounts: { account: string; name: string; amount_ore: number }[];
+}
+
+export interface Naeringsspesifikasjon {
+  year: number;
+  posts: NaeringPost[];
+  totals: {
+    operating_income_ore: number; operating_costs_ore: number; financial_ore: number; tax_ore: number;
+    result_ore: number; assets_ore: number; equity_and_debt_ore: number;
+  };
+  result_disposed: boolean;
+  warnings: string[];
 }
 
 export interface Entity {
@@ -979,6 +1010,12 @@ export class Api {
   closeYear = (cid: string, year: number, contentHash: string | null, taxOre: number | null) =>
     this.request<YearEnd>("POST", `/companies/${cid}/year-end/${year}/close`,
       { content_hash: contentHash, tax_ore: taxOre, confirm: true });
+  naeringsspesifikasjon = (cid: string, year: number) =>
+    this.request<Naeringsspesifikasjon>("GET", `/companies/${cid}/year-end/${year}/naeringsspesifikasjon`);
+  groupingCodes = () => this.request<GroupingCode[]>("GET", "/grouping-codes");
+  setGroupingCode = (cid: string, account: string, code: string | null) =>
+    this.request<{ account: string; grouping_code: string; code_name: string }>(
+      "PATCH", `/companies/${cid}/accounts/${account}`, { grouping_code: code });
   yearSpecificationCsv = (cid: string, year: number) =>
     this.download(`/companies/${cid}/year-end/${year}/specification?format=csv`);
   inventory = (cid: string, asOf?: string) =>

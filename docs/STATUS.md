@@ -209,14 +209,28 @@ grupperingskoder, virusskanning og restore-øvelse.
 og varslingsfrist må fylles ut eller vurderes). Teksten står i `frontend/src/pages/LegalPage.tsx`; øk versjonen i både
 `LegalPage.tsx` og `backend/src/bokbuzz/terms.py` ved endring.
 
+## Runde 16 (30.11.2026): fase 8 del 3, grupperingskoder og virusskanning
+
+| Område | Hva | Testet |
+|---|---|---|
+| Grupperingskoder | Skatteetatens SAF-T-kodeliste «Næringsspesifikasjon» (2025–2026, 254 koder uten bank, forsikring og IFRS). Hver konto får en foreslått post fra kontonummeret (NS 4102), også nye kontoer. Eier eller regnskapsfører kan flytte en konto til en annen post som passer kontotypen, og endringen logges | 3 tester |
+| Næringsspesifikasjon (utkast) | Årsoppgjøret viser beløp per post for resultat og balanse, med kontoene bak hver post, driftsinntekter, driftskostnader, årsresultat og balansekontroll. Inngående MVA til gode blir fordring (1570), negativ egenkapital blir 2080. CSV har post og konto | 2 tester |
+| SAF-T | GroupingCategory og GroupingCode er nå næringsspesifikasjonens kategori og kode per konto | 2 tester |
+| Virusskanning | Arbeideren skanner hvert nytt bilag med ClamAV før KI leser det. Infisert bilag settes i karantene: KI leser det ikke, det kan ikke lastes ned, og innboksen sier fra. Er skanneren nede, venter bilaget og jobben prøves igjen. Uten oppsett merkes bilaget «ikke skannet» | 6 tester |
+| Drift | ClamAV som sidecar i arbeideren i Cloud Run (`clamav_enabled = true` i Terraform). Deploy bytter bare arbeiderens bilde | Terraform fmt |
+
+**Migrasjon 0015** må kjøres i Supabase før merge.
+**VERIFISER med regnskapsfører:** foreslått post per konto (særlig 3600, 6790, 6860, 7090 og 7350), fortegn for 2080,
+og at beløpene stemmer med skattemeldingen før kunden sender den. Bokbuzz sender ikke næringsspesifikasjonen.
+
 ## Gjenstår (neste runder)
 
 - **Fase 0 (eier):** rotere lekket legitimasjon, deaktivere n8n-webhooken, regnskapsfører starter
   autorisasjonssøknad. Avstemmingsmodulen (`reconcile.py`, 22 tester) må legges inn når arkivet er tilgjengelig;
   den finnes ikke i repoet ennå.
-- **Fase 1:** virusskanning og isolert parsing av filer, invitasjon av brukere og rolleadministrasjon,
+- **Fase 1:** isolert parsing av filer, invitasjon av brukere og rolleadministrasjon,
   Brønnøysund-oppslag, daglig forankring av hash-kjeden i låst lagring, restore-øvelse.
-- **Fase 2:** åpningsbalanse, grupperingskoder for næringsspesifikasjonen, regnskapsførers godkjenning av
+- **Fase 2:** åpningsbalanse, regnskapsførers godkjenning av
   kontoplan og MVA-koder, flere bilagsserier.
 - **Fase 3:** mobil-PWA (React) for opplasting og godkjenningskø, leverandørregler før KI, gullstandard-sett
   (200 bilag), kostnadstak per selskap, utenlandsk valuta og kreditnotaer i forslag.

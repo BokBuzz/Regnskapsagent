@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from .. import audit
 from ..ai.base import ModelRequest, ModelRouter, SuggestionModel
 from ..db import Conn
+from ..documents.scanning import NoScanner, Scanner
 from ..documents.service import read_content
 from ..documents.storage import DocumentStorage
 from ..errors import DomainError, NotFound
@@ -217,11 +218,35 @@ def generate_proposal(
     return row
 
 
-def extract_document_job(storage: DocumentStorage, router: ModelRouter):
-    """Handler for jobbkøen."""
+def extract_document_job(storage: DocumentStorage, router: ModelRouter, scanner: Scanner | None = None):
+    """Handler for jobbkøen: virusskanning først, deretter forslag fra KI."""
+    scanner = scanner or NoScanner()
 
     def handler(conn: Conn, job: dict) -> None:
-        generate_proposal(conn, storage, router, company_id=job["company_id"],
-                          document_id=UUID(job["payload"]["document_id"]))
+        document_id = UUID(job["payload"]["document_id"])
+        if not scan_document(conn, storage, scanner, company_id=job["company_id"], document_id=document_id):
+            return
+        generate_proposal(conn, storage, router, company_id=job["company_id"], document_id=document_id)
 
     return handler
+
+
+def scan_document(conn: Conn, storage: DocumentStorage, scanner: Scanner, *, company_id: UUID,
+                  document_id: UUID) -> bool:
+    """Skanner et bilag som venter. Returnerer False hvis bilaget er i karantene."""
+    doc = conn.execute("select id, scan_status, storage_key from bokbuzz.documents"
+                       " where company_id = %s and id = %s for update", [company_id, document_id]).fetchone()
+    if not doc:
+        raise NotFound("Dokumentet finnes ikke")
+    if doc["scan_status"] != "pending":
+        return doc["scan_status"] != "infected"
+    result = scanner.scan(storage.get(doc["storage_key"]))  # ScannerUnavailable: jobben prøves igjen
+    status = "not_scanned" if result is None else "clean" if result.clean else "infected"
+    conn.execute("update bokbuzz.documents set scan_status = %s, scan_signature = %s,"
+                 " scanned_at = case when %s then now() end where company_id = %s and id = %s",
+                 [status, result.signature if result else None, result is not None, company_id, document_id])
+    if status == "infected":
+        audit.record(conn, company_id=company_id, actor=None, event_type="document.quarantined",
+                     entity_type="document", entity_id=document_id, payload={"signature": result.signature})
+        return False
+    return True

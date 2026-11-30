@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AlertTriangle, CalendarCheck, CheckCircle2, Download, Lock, Plus, Truck } from "lucide-react";
 import { DateField } from "../components/DateField";
 import { useToast } from "../components/Toast";
 import { Amount, EmptyState, ErrorBox, Loading, Notice, PageHead, StatusBadge } from "../components/ui";
-import type { FixedAsset, YearEnd } from "../lib/api";
+import type { Account, FixedAsset, GroupingCode, NaeringPost, YearEnd } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDate, formatOre, oreToInput, parseKroner, todayIso } from "../lib/money";
 import { useLoad } from "../lib/useLoad";
@@ -45,7 +45,7 @@ export default function YearEndPage() {
           <DepreciationCard cid={cid} canPost={canPost} s={status.data} onDone={() => void reload()} />
           <Checklist s={status.data} />
           <CloseCard cid={cid} canPost={canPost} s={status.data} onTax={setTaxQuery} onDone={() => void reload()} />
-          <SpecCard cid={cid} year={year} />
+          <SpecCard cid={cid} year={year} canPost={canPost} />
         </>
       )}
     </div>
@@ -354,24 +354,125 @@ function CloseCard({ cid, canPost, s, onTax, onDone }: {
   );
 }
 
-function SpecCard({ cid, year }: { cid: string; year: number }) {
+const ALLOWED: Record<string, string[]> = {
+  asset: ["balanseverdiForAnleggsmiddel", "balanseverdiForOmloepsmiddel"],
+  liability: ["egenkapital", "langsiktigGjeld", "kortsiktigGjeld"],
+  equity: ["egenkapital", "langsiktigGjeld", "kortsiktigGjeld"],
+  income: ["salgsinntekt", "annenDriftsinntekt", "varekostnad", "loennskostnad", "annenDriftskostnad", "finansinntekt",
+    "finanskostnad", "skattekostnad", "resultatDisponeringForSAF-T"],
+};
+ALLOWED.expense = ALLOWED.income;
+
+/** Utkast til næringsspesifikasjonen: beløp per post, kontoene bak, og grupperingskode per konto. */
+function SpecCard({ cid, year, canPost }: { cid: string; year: number; canPost: boolean }) {
   const { api } = useAuth();
+  const toast = useToast();
+  const spec = useLoad(() => api.naeringsspesifikasjon(cid, year), [api, cid, year]);
+  const codes = useLoad(() => (canPost ? api.groupingCodes() : Promise.resolve([] as GroupingCode[])), [api, canPost]);
+  const accounts = useLoad(() => (canPost ? api.accounts(cid) : Promise.resolve([] as Account[])), [api, cid, canPost]);
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const types = new Map((accounts.data ?? []).map((a) => [a.number, a.account_type]));
+  const own = new Map((accounts.data ?? []).map((a) => [a.number, a.grouping_code]));
+  const s = spec.data;
+
+  async function change(account: string, code: string) {
+    setError(null);
+    try {
+      const r = await api.setGroupingCode(cid, account, code);
+      toast(`Konto ${account} er flyttet til post ${r.grouping_code}`, "ok");
+      await Promise.all([spec.reload(), accounts.reload()]);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  }
+
+  function section(title: string, posts: NaeringPost[], footer: [string, number][]) {
+    if (posts.length === 0) return null;
+    return (
+      <div className="table-wrap">
+        <table className="dt spec">
+          <thead><tr><th style={{ width: 64 }}>Post</th><th>{title}</th><th className="right">Beløp</th></tr></thead>
+          <tbody>
+            {posts.map((p) => {
+              const isOpen = open === p.code;
+              return (
+                <Fragment key={p.code}>
+                  <tr className="clickable" tabIndex={0} aria-expanded={isOpen}
+                    onClick={() => setOpen(isOpen ? null : p.code)}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(isOpen ? null : p.code); } }}>
+                    <td className="tnum muted">{p.code}</td>
+                    <td><span style={{ fontWeight: 550 }}>{p.name}</span>
+                      <span className="muted small" style={{ display: "block" }}><span className="spec-code">Post {p.code} · </span>{p.heading} · {p.accounts.length === 1
+                        ? `konto ${p.accounts[0].account}` : `${p.accounts.length} kontoer`}</span></td>
+                    <td className="right"><Amount ore={p.amount_ore} /></td>
+                  </tr>
+                  {isOpen && p.accounts.map((a) => (
+                    <tr key={a.account} className="sub-row">
+                      <td />
+                      <td>
+                        <span className="tnum">{a.account}</span> {a.name}
+                        {canPost && codes.data && (
+                          <select aria-label={`Post for konto ${a.account}`} value={own.get(a.account) ?? ""}
+                            className="spec-select" onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => void change(a.account, e.target.value)}>
+                            {codes.data.filter((c) => (ALLOWED[types.get(a.account) ?? ""] ?? []).includes(c.category)).map((c) => (
+                              <option key={c.code} value={c.code}>{c.code} {c.name}</option>
+                            ))}
+                          </select>
+                        )}
+                      </td>
+                      <td className="right muted"><Amount ore={a.amount_ore} /></td>
+                    </tr>
+                  ))}
+                </Fragment>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            {footer.map(([label, ore]) => (
+              <tr key={label}><td /><td>{label}</td><td className="right"><Amount ore={ore} /></td></tr>
+            ))}
+          </tfoot>
+        </table>
+      </div>
+    );
+  }
+
   return (
-    <section className="card stack-sm">
-      <h2 className="h3">Grunnlag for skattemeldingen</h2>
-      <p className="muted small" style={{ margin: 0 }}>Saldo per konto ved årets slutt, til næringsspesifikasjonen.
-        Kontoene må knyttes til postene i næringsspesifikasjonen sammen med regnskapsfører.</p>
-      <ErrorBox error={error} />
-      <div><button className="ghost" onClick={() => void (async () => {
-        try {
-          const blob = await api.yearSpecificationCsv(cid, year);
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url; a.download = `naeringsspesifikasjon-grunnlag-${year}.csv`; a.click();
-          URL.revokeObjectURL(url);
-        } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-      })()}><Download size={16} /> Last ned CSV</button></div>
+    <section className="card stack">
+      <div className="spread">
+        <div>
+          <h2 className="h3">Næringsspesifikasjon <StatusBadge outline>Utkast</StatusBadge></h2>
+          <p className="muted small" style={{ margin: 0, maxWidth: 620 }}>Beløpene per post i næringsspesifikasjonen,
+            regnet fra regnskapet for {year}. Du fører dem inn i skattemeldingen selv. Hver konto er knyttet til en post
+            ut fra kontonummeret{canPost ? ". Trykk på en post for å se kontoene og flytte en konto" : ""}.</p>
+        </div>
+        <button className="ghost" onClick={() => void (async () => {
+          try {
+            const blob = await api.yearSpecificationCsv(cid, year);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url; a.download = `naeringsspesifikasjon-grunnlag-${year}.csv`; a.click();
+            URL.revokeObjectURL(url);
+          } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+        })()}><Download size={16} /> CSV</button>
+      </div>
+      <ErrorBox error={error ?? spec.error} />
+      {!s ? <Loading rows={3} /> : s.posts.length === 0 ? (
+        <EmptyState icon={<CalendarCheck size={30} />} title={`Ingen føringer i ${year}`}>
+          Når regnskapet for året er ført, vises postene her.
+        </EmptyState>
+      ) : (
+        <>
+          {s.warnings.map((w) => <Notice key={w} kind="warn">{w}</Notice>)}
+          {section("Resultatregnskap", s.posts.filter((p) => p.section === "resultat"),
+            [["Driftsinntekter", s.totals.operating_income_ore], ["Driftskostnader", s.totals.operating_costs_ore],
+              ["Årsresultat", s.totals.result_ore]])}
+          {section("Balanse", s.posts.filter((p) => p.section === "balanse"),
+            [["Sum eiendeler", s.totals.assets_ore], ["Sum egenkapital og gjeld", s.totals.equity_and_debt_ore]])}
+          <p className="muted small" style={{ margin: 0 }}>Kontroller postene sammen med regnskapsfører før du sender
+            skattemeldingen. Kodene følger Skatteetatens kodeliste for næringsspesifikasjonen.</p>
+        </>
+      )}
     </section>
   );
 }

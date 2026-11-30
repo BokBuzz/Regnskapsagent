@@ -47,7 +47,15 @@ jobs:
         run: gcloud run deploy bokbuzz-api --image "$IMAGE" --region "$REGION" --quiet
 
       - name: Rull ut arbeider
-        run: gcloud run deploy bokbuzz-worker --image "$IMAGE" --region "$REGION" --quiet
+        run: |
+          # Med virusskanning (ClamAV som sidecar) har tjenesten to containere, og bare «worker» får nytt bilde.
+          n=$(gcloud run services describe bokbuzz-worker --region "$REGION" --format json \
+            | python3 -c "import json, sys; print(len(json.load(sys.stdin)['spec']['template']['spec']['containers']))")
+          if [ "$n" -gt 1 ]; then
+            gcloud run deploy bokbuzz-worker --container worker --image "$IMAGE" --region "$REGION" --quiet
+          else
+            gcloud run deploy bokbuzz-worker --image "$IMAGE" --region "$REGION" --quiet
+          fi
 
       - name: Helsesjekk
         run: |
