@@ -81,3 +81,9 @@ variable "clamav_image" {
   type        = string
   default     = "docker.io/clamav/clamav:1.4"
 }
+
+variable "cors_origins" {
+  description = "Adresser som får kalle API-et fra nettleseren: nettsiden og mobilappene."
+  type        = list(string)
+  default     = ["capacitor://localhost", "https://localhost"]
+}

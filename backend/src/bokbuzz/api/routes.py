@@ -61,6 +61,22 @@ def me(principal: PrincipalDep) -> dict:
     return {"user_id": principal.user_id, "mfa": principal.has_mfa, "email": principal.email}
 
 
+class DeleteAccountBody(BaseModel):
+    confirm: bool
+    email: str = Field(max_length=254)
+
+
+@router.post("/me/delete-account")
+def delete_account(body: DeleteAccountBody, principal: PrincipalDep, services: ServicesDep) -> dict:
+    """Sletter brukerens konto (krav fra appbutikkene). Tilgangen forsvinner med én gang, regnskapet blir
+    hos selskapet, og innloggingen slettes av Bokbuzz (admin process-deletions)."""
+    if not body.confirm or not principal.email or body.email.strip().lower() != principal.email.lower():
+        raise ValidationFailed("Skriv inn e-postadressen din for å bekrefte", code="confirm_email")
+    with services.db.tx(principal.user_id) as conn:
+        n = conn.execute("select bokbuzz.request_account_deletion(%s) as n", [principal.email]).fetchone()["n"]
+    return {"deleted": True, "memberships_removed": n}
+
+
 @router.get("/vat-codes")
 def vat_codes(principal: PrincipalDep, services: ServicesDep,
               on: Annotated[date | None, Query()] = None) -> list[dict]:

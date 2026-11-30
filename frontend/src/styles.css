@@ -136,7 +136,7 @@ button.ghost, .button.ghost { border-color: transparent; }
 button.danger { color: var(--err); }
 button.danger.solid { background: var(--err); color: #fff; border-color: var(--err); }
 button.block, .button.block { width: 100%; }
-button.icon { width: 46px; min-height: 46px; padding: 0; }
+button.icon, .button.icon { width: 46px; min-height: 46px; padding: 0; }
 button:disabled { opacity: 0.35; cursor: not-allowed; }
 
 /* Varsler */
@@ -750,3 +750,13 @@ h2.h3 { font-family: var(--sans); font-size: 1.02rem; font-weight: 650; letter-s
   .dt.spec .spec-code { display: inline; }
   .dt.spec td.right { white-space: nowrap; }
 }
+
+/* Min konto og appen */
+.eyebrow-line { text-transform: uppercase; letter-spacing: 0.14em; margin-bottom: 10px; }
+.account-email { font-size: clamp(1.4rem, 6vw, 2.2rem); overflow-wrap: anywhere; }
+.danger-zone { border-color: color-mix(in srgb, var(--err) 35%, var(--border)); }
+.legal-links a { color: inherit; }
+.queue-bar { display: flex; align-items: center; gap: 10px; }
+.queue-bar .small-btn { min-height: 34px; padding: 4px 12px; }
+/* Telefoner med hakk og hjem-strek: hold innholdet unna kantene i appen */
+body { padding-top: env(safe-area-inset-top); }

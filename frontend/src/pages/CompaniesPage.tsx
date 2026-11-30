@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { Briefcase, Building2, CarTaxiFront, ChevronRight, LogOut, Plus, Search, User } from "lucide-react";
+import { Briefcase, Building2, CarTaxiFront, ChevronRight, Plus, Search, User } from "lucide-react";
 import { Avatar, ErrorBox, Loading, Logo, Notice, StatusBadge } from "../components/ui";
 import type { Entity, Module, OrgForm } from "../lib/api";
+import { AccountLink } from "../components/AccountLink";
 import { useAuth } from "../lib/auth";
 import { useLoad } from "../lib/useLoad";
 import { TERMS_VERSION } from "./LegalPage";
@@ -10,7 +11,7 @@ import { TERMS_VERSION } from "./LegalPage";
 const ORG_FORM_LABEL: Record<string, string> = { ENK: "Enkeltpersonforetak", AS: "Aksjeselskap" };
 
 export default function CompaniesPage() {
-  const { api, signOut } = useAuth();
+  const { api } = useAuth();
   const { data, error, loading } = useLoad(() => api.companies(), [api]);
   const firms = useLoad(() => api.firms(), [api]);
   const [adding, setAdding] = useState(false);
@@ -27,9 +28,7 @@ export default function CompaniesPage() {
     <main className="narrow stack">
       <div className="spread">
         <Logo />
-        <button className="ghost icon" aria-label="Logg ut" title="Logg ut" onClick={() => void signOut()}>
-          <LogOut size={20} />
-        </button>
+        <AccountLink />
       </div>
       <div style={{ marginTop: 28 }}>
         <div className="muted small" style={{ textTransform: "uppercase", letterSpacing: "0.14em", marginBottom: 10 }}>

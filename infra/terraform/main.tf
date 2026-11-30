@@ -188,6 +188,11 @@ resource "google_cloud_run_v2_service" "api" {
         value = var.supabase_url
       }
       env {
+        # Nettsiden og mobilappene (Capacitor: capacitor://localhost på iOS, https://localhost på Android)
+        name  = "BOKBUZZ_CORS_ORIGINS"
+        value = jsonencode(var.cors_origins)
+      }
+      env {
         name  = "BOKBUZZ_STORAGE_BACKEND"
         value = "gcs"
       }

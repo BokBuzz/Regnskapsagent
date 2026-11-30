@@ -8,9 +8,18 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc -b --noEmit"
+    "typecheck": "tsc -b --noEmit",
+    "build:app": "tsc -b && vite build --mode app && cap sync",
+    "cap:android": "cap open android",
+    "cap:ios": "cap open ios"
   },
   "dependencies": {
+    "@capacitor/android": "8.6.2",
+    "@capacitor/camera": "8.2.6",
+    "@capacitor/core": "8.6.2",
+    "@capacitor/ios": "8.6.2",
+    "@capacitor/splash-screen": "8.0.2",
+    "@capacitor/status-bar": "8.0.4",
     "@fontsource-variable/plus-jakarta-sans": "5.1.1",
     "@fontsource/ibm-plex-mono": "5.1.0",
     "@fontsource/instrument-serif": "5.1.0",
@@ -21,6 +30,7 @@
     "react-router-dom": "6.28.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.6.2",
     "@testing-library/jest-dom": "6.6.3",
     "@testing-library/react": "16.0.1",
     "@types/react": "18.3.12",

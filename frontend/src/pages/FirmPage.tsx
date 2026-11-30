@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
-  ArrowLeft, Briefcase, Check, ChevronRight, Copy, Inbox, Link2, LogOut, Plus, Search, Trash2, Upload, UserPlus, Users,
+  ArrowLeft, Briefcase, Check, ChevronRight, Copy, Inbox, Link2, Plus, Search, Trash2, Upload, UserPlus, Users,
 } from "lucide-react";
 import { Avatar, EmptyState, ErrorBox, Loading, LogoMark, Notice, StatusBadge } from "../components/ui";
 import type { FirmClient, FirmInvitation, FirmRole } from "../lib/api";
+import { AccountLink } from "../components/AccountLink";
 import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/money";
 import { useLoad } from "../lib/useLoad";
@@ -18,7 +19,7 @@ export default function FirmPage() {
   const { fid = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const tab = params.get("vis") === "ansatte" ? "staff" : "clients";
-  const { api, signOut } = useAuth();
+  const { api } = useAuth();
   const firm = useLoad(() => api.firm(fid), [api, fid]);
   const companies = useLoad(() => api.companies(), [api]);
   const ownCount = (companies.data ?? []).filter((c) => !c.via_firm).length;
@@ -36,9 +37,7 @@ export default function FirmPage() {
               <span className="form">Regnskapskontor{firm.data ? ` · ${FIRM_ROLE_LABEL[firm.data.role]}` : ""}</span>
             </span>
           </span>
-          <button className="ghost icon" aria-label="Logg ut" title="Logg ut" onClick={() => void signOut()}>
-            <LogOut size={20} />
-          </button>
+          <AccountLink />
         </div>
       </header>
       <main className="page firm-page stack">

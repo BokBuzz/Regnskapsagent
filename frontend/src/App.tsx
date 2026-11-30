@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./lib/auth";
+import { isNativeApp } from "./lib/native";
 import BankPage from "./pages/BankPage";
 import CompaniesPage from "./pages/CompaniesPage";
 import CompanyLayout from "./pages/CompanyLayout";
@@ -26,6 +27,7 @@ import ProjectPage from "./pages/ProjectPage";
 import InventoryPage from "./pages/InventoryPage";
 import YearEndPage from "./pages/YearEndPage";
 import AcceptInvitePage from "./pages/AcceptInvitePage";
+import AccountPage from "./pages/AccountPage";
 import AcceptFirmInvitePage from "./pages/AcceptFirmInvitePage";
 import FirmPage from "./pages/FirmPage";
 import LegalPage from "./pages/LegalPage";
@@ -40,17 +42,19 @@ export default function App() {
   // Vilkårene kan leses uten å være logget inn.
   if (pathname === "/vilkar") return <LegalPage kind="terms" />;
   if (pathname === "/databehandleravtale") return <LegalPage kind="dpa" />;
+  if (pathname === "/personvern") return <LegalPage kind="privacy" />;
   if (state.status === "loading") return <div className="center muted">Laster …</div>;
   if (state.status === "signed_out") return <LoginPage />;
   if (state.status === "needs_mfa_enroll" || state.status === "needs_mfa_verify") return <MfaPage />;
   return (
     <Routes>
       <Route path="/" element={<CompaniesPage />} />
+      <Route path="/konto" element={<AccountPage />} />
       <Route path="/invitasjon/:token" element={<AcceptInvitePage />} />
       <Route path="/kontor-invitasjon/:token" element={<AcceptFirmInvitePage />} />
       <Route path="/kontor/:fid" element={<FirmPage />} />
       <Route path="/c/:cid" element={<CompanyLayout />}>
-        <Route index element={<Navigate to="oversikt" replace />} />
+        <Route index element={<Navigate to={isNativeApp() ? "opplasting" : "oversikt"} replace />} />
         <Route path="oversikt" element={<OverviewPage />} />
         <Route path="opplasting" element={<UploadPage />} />
         <Route path="innboks" element={<InboxPage />} />

@@ -65,8 +65,37 @@ const DPA: Section[] = [
   ] },
 ];
 
-export default function LegalPage({ kind }: { kind: "terms" | "dpa" }) {
-  const sections = kind === "terms" ? TERMS : DPA;
+// Personvernerklæring (kreves av App Store og Google Play). Gjelder appen og nettsiden.
+const PRIVACY: Section[] = [
+  { h: "1. Hvem vi er", p: [
+    "Bokbuzz er en regnskapsapp levert av [Bokbuzz AS, org.nr. …, adresse …]. Spørsmål om personvern sendes til [personvern@bokbuzz.no].",
+    "For brukerkontoen din (navn, e-post, innlogging) er Bokbuzz behandlingsansvarlig. For regnskapet og bilagene er virksomheten du fører regnskap for behandlingsansvarlig, og Bokbuzz er databehandler etter databehandleravtalen.",
+  ] },
+  { h: "2. Hva vi samler inn", p: [
+    "Kontoopplysninger: e-postadresse, passord (lagret som hash) og tofaktorinnlogging.",
+    "Bilag og regnskap: bilder og PDF-er du laster opp, og det som står på dem (leverandør, beløp, dato, kontonummer og annet), samt regnskapet som føres i Bokbuzz.",
+    "Tekniske logger: tidspunkt, hvilken handling som ble gjort og av hvem, for sikkerhet og revisjonsspor. Vi bruker ikke reklame, sporing på tvers av apper eller analyseverktøy fra tredjeparter.",
+  ] },
+  { h: "3. Kamera og bilder", p: [
+    "Appen bruker kameraet bare når du trykker «Ta bilde», og bildet sendes bare til regnskapet du har valgt. Appen leser ikke bildene dine ellers.",
+  ] },
+  { h: "4. Hvorfor og med hvilket grunnlag", p: [
+    "For å levere tjenesten du har avtalt (personvernforordningen artikkel 6 nr. 1 b), og for å oppfylle bokføringsloven, som krever at regnskap og bilag oppbevares i fem år (artikkel 6 nr. 1 c).",
+    "Kunstig intelligens leser bilagene for å foreslå kontering. Det skjer i Google Vertex AI i EU, og dataene brukes ikke til å trene modeller.",
+  ] },
+  { h: "5. Hvor dataene lagres", p: [
+    "Alt lagres og behandles i EU/EØS: Supabase (Irland) for database og innlogging, og Google Cloud (EU) for drift, bilag og KI.",
+  ] },
+  { h: "6. Hvor lenge", p: [
+    "Brukerkontoen slettes når du sletter den i appen (Min konto) eller ber oss om det. Regnskap og bilag oppbevares så lenge bokføringsloven krever, vanligvis fem år etter regnskapsårets slutt, og slettes deretter.",
+  ] },
+  { h: "7. Dine rettigheter", p: [
+    "Du kan be om innsyn, retting, sletting, begrensning og dataportabilitet, og protestere på behandlingen. Kontakt oss på adressen over. Du kan også klage til Datatilsynet.",
+  ] },
+];
+
+export default function LegalPage({ kind }: { kind: "terms" | "dpa" | "privacy" }) {
+  const sections = kind === "terms" ? TERMS : kind === "dpa" ? DPA : PRIVACY;
   return (
     <main className="narrow stack legal">
       <Link to="/" style={{ textDecoration: "none", color: "inherit" }}><Logo /></Link>
@@ -74,7 +103,8 @@ export default function LegalPage({ kind }: { kind: "terms" | "dpa" }) {
         <div className="muted small" style={{ textTransform: "uppercase", letterSpacing: "0.14em", marginBottom: 10 }}>
           Versjon {TERMS_VERSION}
         </div>
-        <h1>{kind === "terms" ? <>Vilkår for <em>bruk</em></> : <>Databehandler<em>avtale</em></>}</h1>
+        <h1>{kind === "terms" ? <>Vilkår for <em>bruk</em></> : kind === "dpa" ? <>Databehandler<em>avtale</em></>
+          : <>Person<em>vern</em></>}</h1>
       </div>
       <Notice kind="warn">Utkast til pilot. Teksten gjennomgås av jurist før endelig versjon.</Notice>
       {sections.map((s) => (
@@ -84,9 +114,9 @@ export default function LegalPage({ kind }: { kind: "terms" | "dpa" }) {
         </section>
       ))}
       <p className="muted small">
-        {kind === "terms"
-          ? <>Se også <Link to="/databehandleravtale">databehandleravtalen</Link>.</>
-          : <>Se også <Link to="/vilkar">vilkårene for bruk</Link>.</>}
+        Se også {kind !== "terms" && <><Link to="/vilkar">vilkårene for bruk</Link>{kind === "privacy" ? ", " : "."}</>}
+        {kind !== "dpa" && <><Link to="/databehandleravtale">databehandleravtalen</Link>{kind === "terms" ? " og " : "."}</>}
+        {kind === "terms" && <><Link to="/personvern">personvernerklæringen</Link>.</>}
       </p>
     </main>
   );

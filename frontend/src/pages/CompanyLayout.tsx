@@ -1,6 +1,7 @@
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, BookCheck, Boxes, ChevronsUpDown, CalendarCheck, Camera, FolderKanban, FileText, Inbox, Landmark, LayoutDashboard, LogOut, PieChart, Receipt, Users, Wallet } from "lucide-react";
+import { ArrowLeft, BookCheck, Boxes, ChevronsUpDown, CalendarCheck, Camera, FolderKanban, FileText, Inbox, Landmark, LayoutDashboard, PieChart, Receipt, Users, Wallet } from "lucide-react";
 import { LogoMark } from "../components/ui";
+import { AccountLink } from "../components/AccountLink";
 import { useAuth } from "../lib/auth";
 import { useLoad } from "../lib/useLoad";
 
@@ -9,7 +10,7 @@ const ORG_FORM_LABEL: Record<string, string> = { ENK: "Enkeltpersonforetak", AS:
 export default function CompanyLayout() {
   const { cid = "" } = useParams();
   const { pathname } = useLocation();
-  const { api, signOut } = useAuth();
+  const { api } = useAuth();
   const { data: company } = useLoad(() => api.company(cid), [api, cid]);
   const firmId = company?.via_firm ?? null;
   const uploader = company?.role === "uploader";
@@ -30,9 +31,7 @@ export default function CompanyLayout() {
             <div className="inner">
               <Link to="/" className="home-logo" aria-label="Bokbuzz, alle selskaper" style={{ display: "flex" }}><LogoMark size={28} /></Link>
               <span className="company-chip"><span className="name">{company?.name}</span></span>
-              <button className="ghost icon" aria-label="Logg ut" title="Logg ut" onClick={() => void signOut()}>
-                <LogOut size={20} />
-              </button>
+              <AccountLink />
             </div>
           </header>
           <main className="page"><Outlet /></main>
@@ -78,9 +77,7 @@ export default function CompanyLayout() {
                 </span>
               </Link>
             )}
-            <button className="ghost icon" aria-label="Logg ut" title="Logg ut" onClick={() => void signOut()}>
-              <LogOut size={20} />
-            </button>
+            <AccountLink />
           </div>
         </header>
         <main className="page">
