@@ -56,6 +56,7 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [rejected, setRejected] = useState(false);
+  const [remember, setRemember] = useState(false);
 
   // Klikk 1: gjennomgangen registreres når kunden åpner bilaget.
   useEffect(() => {
@@ -79,6 +80,8 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
     setChecked(false);
   }
 
+  const ruleSupplier = proposal.document_id ? proposal.extraction?.supplier_name ?? null : null;
+
   async function post() {
     if (!token) return;
     setBusy(true);
@@ -87,7 +90,8 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
       // Uendret forslag sendes ikke på nytt; da bokføres nøyaktig det KI-en foreslo.
       const current = draftFromForm(form, rates);
       const unchanged = JSON.stringify(current) === JSON.stringify(draftFromForm(formFromDraft(proposal.draft), rates));
-      setPosted(await api.approve(cid, proposal.id, token, unchanged && proposal.draft ? undefined : current));
+      setPosted(await api.approve(cid, proposal.id, token, unchanged && proposal.draft ? undefined : current,
+        remember && ruleSupplier != null));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -159,6 +163,9 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
             </div>
           </div>
           {!open && <Notice>Dette bilaget er allerede behandlet.</Notice>}
+          {open && proposal.model === "correction" && proposal.explanation && (
+            <Notice kind="warn">{proposal.explanation} Rett det som er feil, og bokfør på nytt.</Notice>
+          )}
           <Why text={proposal.explanation} />
           {proposal.validation_errors.map((f) => (
             <Notice key={f.code} kind="warn">{f.message}</Notice>
@@ -267,6 +274,13 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
                   disabled={problems.length > 0} />
                 <span>Jeg har kontrollert bilaget mot originalen, og vil bokføre det.</span>
               </label>
+              {ruleSupplier && (
+                <label className="check" style={{ padding: "0 15px" }}>
+                  <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+                  <span>Husk for neste gang: bruk samme konto og MVA-kode for {ruleSupplier}. Du godkjenner fortsatt
+                    hvert bilag selv.</span>
+                </label>
+              )}
               <ErrorBox error={error} />
               <button className="primary block" disabled={!checked || busy || !token || problems.length > 0}
                 onClick={() => void post()}>
