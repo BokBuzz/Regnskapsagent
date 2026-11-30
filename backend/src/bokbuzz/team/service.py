@@ -30,6 +30,25 @@ ROLE_LABEL = {"owner": "Eier", "accountant": "Regnskapsfører", "uploader": "Opp
               "auditor": "Revisor", "support": "Support"}
 
 
+# Regnskapskontorets ansatte kan invitere kunden selv (eier, opplaster eller leser) og se teamet.
+FIRM_INVITABLE = ("owner", "uploader", "reader")
+
+
+def _via_firm(conn: Conn, company_id: UUID, user_id: UUID) -> bool:
+    row = conn.execute("select via_firm from bokbuzz.company_members where company_id = %s and user_id = %s",
+                       [company_id, user_id]).fetchone()
+    return bool(row and row["via_firm"])
+
+
+def _require_team_admin(conn: Conn, company_id: UUID, actor: UUID, role: str | None = None) -> None:
+    """Eieren styrer teamet. Kontorets regnskapsfører kan invitere kunden og trekke invitasjoner."""
+    actor_role = require_role(conn, company_id, actor, frozenset({"owner", "accountant"}))
+    if actor_role == "owner":
+        return
+    if not _via_firm(conn, company_id, actor) or (role is not None and role not in FIRM_INVITABLE):
+        raise Forbidden("Brukeren har ikke rettighet til dette i selskapet")
+
+
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -53,7 +72,7 @@ def list_members(conn: Conn, company_id: UUID, actor: UUID, actor_email: str | N
         conn.execute("update bokbuzz.company_members set email = %s where company_id = %s and user_id = %s"
                      " and email is distinct from %s", [actor_email.lower(), company_id, actor, actor_email.lower()])
     rows = conn.execute(
-        "select user_id, role, email, expires_at, created_at from bokbuzz.company_members"
+        "select user_id, role, email, expires_at, created_at, via_firm from bokbuzz.company_members"
         " where company_id = %s order by (role = 'owner') desc, created_at", [company_id]).fetchall()
     return [{**r, "is_me": r["user_id"] == actor} for r in rows]
 
@@ -68,6 +87,8 @@ def update_member(conn: Conn, *, company_id: UUID, actor: UUID, user_id: UUID, r
                        [company_id, user_id]).fetchone()
     if not old:
         raise NotFound("Medlemmet finnes ikke")
+    if _via_firm(conn, company_id, user_id):
+        raise Conflict("Tilgangen kommer fra regnskapskontoret og endres der", code="firm_member")
     row = conn.execute(
         "update bokbuzz.company_members set role = %s, expires_at = %s where company_id = %s and user_id = %s"
         " returning user_id, role, email, expires_at, created_at", [role, expires, company_id, user_id]).fetchone()
@@ -85,6 +106,9 @@ def remove_member(conn: Conn, *, company_id: UUID, actor: UUID, user_id: UUID) -
                        [company_id, user_id]).fetchone()
     if not row:
         raise NotFound("Medlemmet finnes ikke")
+    if _via_firm(conn, company_id, user_id):
+        raise Conflict("Tilgangen kommer fra regnskapskontoret. Avslutt samarbeidet med kontoret i stedet",
+                       code="firm_member")
     # Revisjonssporet skrives først: etter slettingen ser ikke et medlem som går ut selskapet lenger.
     audit.record(conn, company_id=company_id, actor=actor,
                  event_type="member.left" if user_id == actor else "member.removed",
@@ -95,7 +119,7 @@ def remove_member(conn: Conn, *, company_id: UUID, actor: UUID, user_id: UUID) -
 
 def invite(conn: Conn, *, company_id: UUID, actor: UUID, email: str, role: str,
            access_expires_at: datetime | None) -> dict:
-    require_role(conn, company_id, actor, OWNER)
+    _require_team_admin(conn, company_id, actor, role)
     email = email.strip().lower()
     if role not in INVITABLE:
         raise ValidationFailed("Ukjent rolle", code="bad_role")
@@ -127,7 +151,7 @@ def list_invitations(conn: Conn, company_id: UUID, actor: UUID) -> list[dict]:
 
 
 def revoke(conn: Conn, *, company_id: UUID, actor: UUID, invitation_id: UUID) -> None:
-    require_role(conn, company_id, actor, OWNER)
+    _require_team_admin(conn, company_id, actor)
     row = conn.execute("update bokbuzz.invitations set revoked_at = now() where company_id = %s and id = %s"
                        " and accepted_at is null and revoked_at is null returning id",
                        [company_id, invitation_id]).fetchone()

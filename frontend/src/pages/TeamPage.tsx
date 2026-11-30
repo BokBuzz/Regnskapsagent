@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useParams } from "react-router-dom";
-import { Check, Copy, CreditCard, Link2, Trash2, UserPlus, Users } from "lucide-react";
+import { useParams, useSearchParams } from "react-router-dom";
+import { Briefcase, Check, Copy, CreditCard, Link2, Trash2, UserPlus, Users } from "lucide-react";
 import { DateField } from "../components/DateField";
 import { Avatar, ErrorBox, Loading, Notice, PageHead, StatusBadge } from "../components/ui";
 import type { Invitation, Role, Subscription } from "../lib/api";
@@ -17,8 +17,14 @@ export default function TeamPage() {
   const members = useLoad(() => api.members(cid), [api, cid]);
   const invites = useLoad(() => api.invitations(cid), [api, cid]);
   const sub = useLoad(() => api.subscription(cid), [api, cid]);
+  const firm = useLoad(() => api.companyFirm(cid), [api, cid]);
+  const [params] = useSearchParams();
   const isOwner = company.data?.role === "owner";
+  // Regnskapskontorets ansatte kan invitere kunden selv (eier, opplaster eller leser).
+  const viaFirm = !!company.data?.via_firm;
+  const canInvite = isOwner || viaFirm;
   const [error, setError] = useState<string | null>(null);
+  const [ending, setEnding] = useState(false);
 
   async function run(fn: () => Promise<unknown>) {
     setError(null);
@@ -33,6 +39,36 @@ export default function TeamPage() {
   return (
     <div className="stack">
       <PageHead eyebrow="Innstillinger" title={<>Team og <em>abonnement</em></>} />
+      {params.get("ny-kunde") && viaFirm && (
+        <Notice kind="ok">
+          Kunden er opprettet. Inviter kunden under: som <strong>opplaster</strong> tar kunden bare bilde av bilagene i
+          appen, som <strong>eier</strong> ser kunden også regnskapet.
+        </Notice>
+      )}
+      {firm.data && (
+        <section className="card tinted stack-sm">
+          <div className="spread">
+            <span className="row" style={{ gap: 8 }}><Briefcase size={18} /> <strong>{firm.data.name}</strong></span>
+            <StatusBadge tone="info">Regnskapskontor</StatusBadge>
+          </div>
+          <p className="muted small" style={{ margin: 0 }}>
+            Kontorets ansatte er regnskapsfører her siden {formatDate(firm.data.since)}.
+          </p>
+          {isOwner && (ending ? (
+            <div className="row" style={{ gap: 8 }}>
+              <span className="small">Kontoret mister tilgangen til regnskapet.</span>
+              <button className="danger" onClick={() => void run(() => api.endCompanyFirm(cid)).then(() => firm.reload())}>
+                Ja, avslutt
+              </button>
+              <button className="ghost" onClick={() => setEnding(false)}>Avbryt</button>
+            </div>
+          ) : (
+            <button className="ghost" style={{ alignSelf: "flex-start" }} onClick={() => setEnding(true)}>
+              Avslutt samarbeidet
+            </button>
+          ))}
+        </section>
+      )}
       {sub.data && <SubscriptionCard s={sub.data} />}
       <ErrorBox error={error ?? members.error ?? invites.error} />
 
@@ -53,10 +89,11 @@ export default function TeamPage() {
                       {name}{m.is_me ? " (deg)" : ""}
                     </span>
                     <span className="sub" style={{ display: "block" }}>
-                      {ROLE_LABEL[m.role]}{m.expires_at ? ` · til ${formatDate(m.expires_at)}` : ""}
+                      {ROLE_LABEL[m.role]}{m.via_firm ? " · via regnskapskontoret" : ""}
+                      {m.expires_at ? ` · til ${formatDate(m.expires_at)}` : ""}
                     </span>
                   </span>
-                  {isOwner && !m.is_me && m.role !== "support" && (
+                  {isOwner && !m.is_me && m.role !== "support" && !m.via_firm && (
                     <>
                       <select aria-label={`Rolle for ${name}`} value={m.role} className="role-select"
                         onChange={(e) => {
@@ -91,7 +128,7 @@ export default function TeamPage() {
                   </span>
                 </span>
                 <StatusBadge tone="info">Invitert</StatusBadge>
-                {isOwner && (
+                {canInvite && (
                   <button className="icon" aria-label={`Trekk tilbake invitasjon til ${i.email}`} title="Trekk tilbake"
                     onClick={() => void run(() => api.revokeInvitation(cid, i.id))}><Trash2 size={18} /></button>
                 )}
@@ -101,7 +138,8 @@ export default function TeamPage() {
         </section>
       )}
 
-      {isOwner ? <InviteForm cid={cid} onDone={() => void invites.reload()} /> : company.data && (
+      {canInvite ? <InviteForm cid={cid} roles={isOwner ? INVITABLE : FIRM_INVITABLE}
+        onDone={() => void invites.reload()} /> : company.data && (
         <Notice>Bare eieren kan invitere og endre roller.</Notice>
       )}
     </div>
@@ -126,10 +164,12 @@ function SubscriptionCard({ s }: { s: Subscription }) {
   );
 }
 
-function InviteForm({ cid, onDone }: { cid: string; onDone: () => void }) {
+const FIRM_INVITABLE: Exclude<Role, "support">[] = ["uploader", "owner", "reader"];
+
+function InviteForm({ cid, roles, onDone }: { cid: string; roles: Exclude<Role, "support">[]; onDone: () => void }) {
   const { api } = useAuth();
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Exclude<Role, "support">>("accountant");
+  const [role, setRole] = useState<Exclude<Role, "support">>(roles[0]);
   const [until, setUntil] = useState(() => new Date(Date.now() + 90 * 864e5).toISOString().slice(0, 10));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -162,7 +202,7 @@ function InviteForm({ cid, onDone }: { cid: string; onDone: () => void }) {
         <fieldset className="stack-sm" style={{ gridColumn: "1 / -1", border: 0, padding: 0, margin: 0 }}>
           <legend className="label-legend">Rolle</legend>
           <div className="role-grid">
-            {INVITABLE.map((r) => (
+            {roles.map((r) => (
               <label key={r} className="toggle-card role-card">
                 <input type="radio" name="role" checked={role === r} onChange={() => setRole(r)} />
                 <span><strong>{ROLE_LABEL[r]}</strong><span className="muted small" style={{ display: "block" }}>{ROLE_HELP[r]}</span></span>

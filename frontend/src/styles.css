@@ -699,3 +699,31 @@ h2.h3 { font-family: var(--sans); font-size: 1.02rem; font-weight: 650; letter-s
 .role-card { text-transform: none; letter-spacing: 0; font-family: var(--sans); font-size: 0.9rem; color: var(--text); gap: 12px; }
 .role-card strong { font-family: var(--serif); font-weight: 400; font-size: 1.2rem; display: block; }
 .role-card input[type="radio"] { appearance: auto; -webkit-appearance: radio; flex: none; width: 18px; height: 18px; min-height: 18px; padding: 0; margin: 5px 0 0; accent-color: var(--text); }
+
+/* Regnskapskontor (fase 8) */
+.firm-page { max-width: 960px; padding-bottom: 64px; }
+.back-link { display: flex; width: fit-content; align-items: center; gap: 6px; color: var(--muted); text-decoration: none; font-size: 0.85rem; }
+.back-link:hover { color: var(--text); }
+.seg { display: inline-flex; gap: 4px; padding: 4px; background: var(--surface-2); border-radius: 12px; align-self: flex-start; }
+.seg button { min-height: 40px; padding: 6px 14px; border: 0; background: transparent; color: var(--muted); box-shadow: none; font-size: 0.9rem; }
+.seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border); }
+.firm-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 560px) {
+  .firm-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .firm-tiles .tile:first-child { grid-column: 1 / -1; }
+}
+.firm-mark { background: var(--brand); color: var(--brand-text); }
+.search-row { display: flex; align-items: center; gap: 10px; padding: 14px 18px 0; }
+.search-row input { flex: 1; min-width: 0; }
+.client-row { flex-wrap: wrap; }
+.client-badges { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+@media (max-width: 640px) {
+  .client-row .client-badges { order: 5; width: 100%; justify-content: flex-start; padding-left: 56px; }
+  .client-row .chev { display: none; }
+}
+.client-switch { position: relative; cursor: pointer; border-radius: 12px; padding: 4px 8px; margin: -4px -8px; }
+.client-switch:hover { background: var(--surface-2); }
+.client-switch select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; min-height: 0; }
+.sidebar a.nav.back-to-firm { margin-bottom: 6px; font-size: 0.85rem; }
+.install-hint { display: flex; align-items: flex-start; gap: 12px; }
+.install-hint .avatar { background: var(--honey-soft); color: var(--warn); }

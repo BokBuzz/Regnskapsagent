@@ -13,6 +13,7 @@ export interface Company {
   orgnr: string;
   name: string;
   role?: string;
+  via_firm?: string | null;
   vat_registered: boolean;
   vat_term?: "bimonthly" | "annual";
   org_form: OrgForm;
@@ -180,6 +181,62 @@ export interface Member {
   expires_at: string | null;
   created_at: string;
   is_me: boolean;
+  via_firm?: string | null;
+}
+
+export type FirmRole = "admin" | "staff";
+
+export interface Firm {
+  id: string;
+  name: string;
+  orgnr: string | null;
+  role: FirmRole;
+  clients?: number;
+}
+
+export interface FirmClient {
+  id: string;
+  name: string;
+  orgnr: string;
+  org_form: OrgForm;
+  vat_registered: boolean;
+  client_since: string;
+  to_review: number;
+  uploads_7d: number;
+  last_upload_at: string | null;
+  has_customer: boolean;
+  open_invitations: number;
+}
+
+export interface FirmMember {
+  user_id: string;
+  role: FirmRole;
+  email: string | null;
+  created_at: string;
+  is_me: boolean;
+}
+
+export interface FirmInvitation {
+  id: string;
+  email: string;
+  role: FirmRole;
+  created_at: string;
+  expires_at: string;
+  token?: string;
+}
+
+export interface FirmInvitationPreview {
+  firm_name: string;
+  role: FirmRole;
+  email: string;
+  status: "open" | "accepted" | "expired" | "revoked";
+}
+
+export interface CompanyFirm {
+  id: string;
+  name: string;
+  orgnr: string | null;
+  since: string;
 }
 
 export interface Invitation {
@@ -859,6 +916,24 @@ export class Api {
   revokeInvitation = (cid: string, id: string) => this.request<void>("DELETE", `/companies/${cid}/invitations/${id}`);
   previewInvitation = (token: string) => this.request<InvitationPreview>("POST", "/invitations/preview", { token });
   acceptInvitation = (token: string) => this.request<{ company_id: string }>("POST", "/invitations/accept", { token });
+  firms = () => this.request<Firm[]>("GET", "/firms");
+  firm = (fid: string) => this.request<Firm>("GET", `/firms/${fid}`);
+  firmClients = (fid: string) => this.request<FirmClient[]>("GET", `/firms/${fid}/clients`);
+  createFirmClient = (fid: string, c: NewCompany) => this.request<Company>("POST", `/firms/${fid}/clients`, c);
+  firmMembers = (fid: string) => this.request<FirmMember[]>("GET", `/firms/${fid}/members`);
+  setFirmRole = (fid: string, uid: string, role: FirmRole) =>
+    this.request<FirmMember>("PATCH", `/firms/${fid}/members/${uid}`, { role });
+  removeFirmMember = (fid: string, uid: string) => this.request<void>("DELETE", `/firms/${fid}/members/${uid}`);
+  firmInvitations = (fid: string) => this.request<FirmInvitation[]>("GET", `/firms/${fid}/invitations`);
+  inviteToFirm = (fid: string, email: string, role: FirmRole) =>
+    this.request<FirmInvitation>("POST", `/firms/${fid}/invitations`, { email, role });
+  revokeFirmInvitation = (fid: string, id: string) => this.request<void>("DELETE", `/firms/${fid}/invitations/${id}`);
+  previewFirmInvitation = (token: string) =>
+    this.request<FirmInvitationPreview>("POST", "/firm-invitations/preview", { token });
+  acceptFirmInvitation = (token: string) =>
+    this.request<{ firm_id: string }>("POST", "/firm-invitations/accept", { token });
+  companyFirm = (cid: string) => this.request<CompanyFirm | null>("GET", `/companies/${cid}/firm`);
+  endCompanyFirm = (cid: string) => this.request<void>("DELETE", `/companies/${cid}/firm`);
   subscription = (cid: string) => this.request<Subscription>("GET", `/companies/${cid}/subscription`);
   bulkReview = (cid: string, proposalIds: string[]) =>
     this.request<BulkSummary>("POST", `/companies/${cid}/proposals/bulk-review`, { proposal_ids: proposalIds });

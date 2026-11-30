@@ -15,7 +15,8 @@ from .. import audit, brreg, overview
 from ..bank import service as bank
 from ..compliance import opening_balance, saft, vat_settlement
 from ..documents import service as documents
-from ..errors import NotFound, ValidationFailed
+from ..errors import Forbidden, NotFound, ValidationFailed
+from ..firms import service as firms
 from ..inventory import service as inventory
 from ..invoicing import ehf
 from ..invoicing import service as invoicing
@@ -108,8 +109,9 @@ def create_company(body: CompanyCreate, principal: PrincipalDep, services: Servi
 def list_companies(principal: PrincipalDep, services: ServicesDep) -> list[dict]:
     with services.db.tx(principal.user_id) as conn:
         return conn.execute(
-            "select c.*, m.role from bokbuzz.companies c join bokbuzz.company_members m"
-            " on m.company_id = c.id and m.user_id = %s order by c.name", [principal.user_id]
+            "select c.*, m.role, m.via_firm from bokbuzz.companies c join bokbuzz.company_members m"
+            " on m.company_id = c.id and m.user_id = %s and (m.expires_at is null or m.expires_at > now())"
+            " order by c.name", [principal.user_id]
         ).fetchall()
 
 
@@ -117,7 +119,9 @@ def list_companies(principal: PrincipalDep, services: ServicesDep) -> list[dict]
 def get_company(ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
         row = conn.execute("select * from bokbuzz.companies where id = %s", [ctx.company_id]).fetchone()
-    return {**row, "role": ctx.role}
+        via = conn.execute("select via_firm from bokbuzz.company_members where company_id = %s and user_id = %s",
+                           [ctx.company_id, ctx.user_id]).fetchone()
+    return {**row, "role": ctx.role, "via_firm": via["via_firm"] if via else None}
 
 
 @router.get("/companies/{company_id}/accounts")
@@ -942,6 +946,114 @@ def accept_invitation(body: TokenBody, principal: PrincipalDep, services: Servic
     with services.db.tx(principal.user_id) as conn:
         cid = team.accept(conn, token=body.token, email=principal.email)
     return {"company_id": cid}
+
+
+# ---------------------------------------------------------------------------
+# Regnskapskontor
+# ---------------------------------------------------------------------------
+@router.get("/firms")
+def list_firms(principal: PrincipalDep, services: ServicesDep) -> list[dict]:
+    with services.db.tx(principal.user_id) as conn:
+        return firms.my_firms(conn, principal.user_id)
+
+
+@router.get("/firms/{firm_id}")
+def get_firm(firm_id: UUID, principal: PrincipalDep, services: ServicesDep) -> dict:
+    with services.db.tx(principal.user_id) as conn:
+        return firms.get_firm(conn, firm_id, principal.user_id)
+
+
+@router.get("/firms/{firm_id}/clients")
+def firm_clients(firm_id: UUID, principal: PrincipalDep, services: ServicesDep) -> list[dict]:
+    with services.db.tx(principal.user_id) as conn:
+        return firms.clients(conn, firm_id, principal.user_id)
+
+
+@router.post("/firms/{firm_id}/clients", status_code=201)
+def create_firm_client(firm_id: UUID, body: CompanyCreate, principal: PrincipalDep, services: ServicesDep) -> dict:
+    with services.db.tx(principal.user_id) as conn:
+        return firms.create_client(conn, firm_id=firm_id, actor=principal.user_id, orgnr=body.orgnr,
+                                   name=body.name, org_form=body.org_form, modules=list(body.modules),
+                                   vat_registered=body.vat_registered)
+
+
+@router.get("/firms/{firm_id}/members")
+def firm_members(firm_id: UUID, principal: PrincipalDep, services: ServicesDep) -> list[dict]:
+    with services.db.tx(principal.user_id) as conn:
+        return firms.members(conn, firm_id, principal.user_id, principal.email)
+
+
+class FirmRoleBody(BaseModel):
+    role: Literal["admin", "staff"]
+
+
+@router.patch("/firms/{firm_id}/members/{user_id}")
+def update_firm_member(firm_id: UUID, user_id: UUID, body: FirmRoleBody, principal: PrincipalDep,
+                       services: ServicesDep) -> dict:
+    with services.db.tx(principal.user_id) as conn:
+        return firms.set_member_role(conn, firm_id=firm_id, actor=principal.user_id, user_id=user_id,
+                                     role=body.role)
+
+
+@router.delete("/firms/{firm_id}/members/{user_id}", status_code=204)
+def remove_firm_member(firm_id: UUID, user_id: UUID, principal: PrincipalDep, services: ServicesDep) -> Response:
+    with services.db.tx(principal.user_id) as conn:
+        firms.remove_member(conn, firm_id=firm_id, actor=principal.user_id, user_id=user_id)
+    return Response(status_code=204)
+
+
+class FirmInviteBody(BaseModel):
+    email: str = Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    role: Literal["admin", "staff"] = "staff"
+
+
+@router.get("/firms/{firm_id}/invitations")
+def firm_invitations(firm_id: UUID, principal: PrincipalDep, services: ServicesDep) -> list[dict]:
+    with services.db.tx(principal.user_id) as conn:
+        return firms.invitations(conn, firm_id, principal.user_id)
+
+
+@router.post("/firms/{firm_id}/invitations", status_code=201)
+def create_firm_invitation(firm_id: UUID, body: FirmInviteBody, principal: PrincipalDep,
+                           services: ServicesDep) -> dict:
+    with services.db.tx(principal.user_id) as conn:
+        return firms.invite(conn, firm_id=firm_id, actor=principal.user_id, email=body.email, role=body.role)
+
+
+@router.delete("/firms/{firm_id}/invitations/{invitation_id}", status_code=204)
+def revoke_firm_invitation(firm_id: UUID, invitation_id: UUID, principal: PrincipalDep,
+                           services: ServicesDep) -> Response:
+    with services.db.tx(principal.user_id) as conn:
+        firms.revoke(conn, firm_id=firm_id, actor=principal.user_id, invitation_id=invitation_id)
+    return Response(status_code=204)
+
+
+@router.post("/firm-invitations/preview")
+def preview_firm_invitation(body: TokenBody, principal: PrincipalDep, services: ServicesDep) -> dict:
+    with services.db.tx(principal.user_id) as conn:
+        return firms.preview(conn, body.token)
+
+
+@router.post("/firm-invitations/accept")
+def accept_firm_invitation(body: TokenBody, principal: PrincipalDep, services: ServicesDep) -> dict:
+    with services.db.tx(principal.user_id) as conn:
+        fid = firms.accept(conn, token=body.token, email=principal.email)
+    return {"firm_id": fid}
+
+
+@router.get("/companies/{company_id}/firm")
+def company_firm(ctx: CompanyDep, services: ServicesDep) -> dict | None:
+    with services.db.tx(ctx.user_id) as conn:
+        return firms.company_firm(conn, ctx.company_id)
+
+
+@router.delete("/companies/{company_id}/firm", status_code=204)
+def end_company_firm(ctx: CompanyDep, services: ServicesDep) -> Response:
+    with services.db.tx(ctx.user_id) as conn:
+        if ctx.role != "owner":
+            raise Forbidden("Bare eier kan avslutte samarbeidet med regnskapskontoret")
+        firms.end_client(conn, company_id=ctx.company_id)
+    return Response(status_code=204)
 
 
 @router.get("/companies/{company_id}/subscription")

@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowRight, Camera, CheckCircle2, FileUp, Lightbulb, XCircle } from "lucide-react";
-import { ErrorBox, Notice, PageHead } from "../components/ui";
+import { InstallHint } from "../components/InstallHint";
+import { ErrorBox, Notice, PageHead, StatusBadge, type Tone } from "../components/ui";
+import { formatDate } from "../lib/money";
 import { useAuth } from "../lib/auth";
 import { useLoad } from "../lib/useLoad";
 
@@ -11,11 +13,21 @@ interface Result {
   text: string;
 }
 
+const DOC_STATUS: Record<string, [string, Tone]> = {
+  received: ["Mottatt", "neutral"],
+  extracted: ["Lest", "info"],
+  proposed: ["Hos regnskapsfører", "info"],
+  approved: ["Godkjent", "ok"],
+  posted: ["Bokført", "ok"],
+};
+
 export default function UploadPage() {
   const { cid = "" } = useParams();
   const { api } = useAuth();
   const company = useLoad(() => api.company(cid), [api, cid]);
   const uploader = company.data?.role === "uploader";
+  // Kunden (opplaster) ser hva som er sendt og hvor langt regnskapsføreren har kommet.
+  const sent = useLoad(() => (uploader ? api.documents(cid) : Promise.resolve([])), [api, cid, uploader]);
   const camera = useRef<HTMLInputElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -41,13 +53,15 @@ export default function UploadPage() {
     }
     setResults((prev) => [...out, ...prev]);
     setBusy(false);
+    if (uploader) void sent.reload();
     if (camera.current) camera.current.value = "";
     if (files.current) files.current.value = "";
   }
 
   return (
     <div className="stack">
-      <PageHead eyebrow="Nytt bilag" title={<>Hva har du <em>kjøpt?</em></>} />
+      <PageHead eyebrow={uploader ? company.data?.name : "Nytt bilag"} title={<>Hva har du <em>kjøpt?</em></>} />
+      {uploader && <InstallHint />}
       <section className="capture-card stack">
         <span className="avatar honey" style={{ width: 52, height: 52, borderRadius: 16, background: "var(--honey)", color: "var(--ink)" }}>
           <Camera size={26} />
@@ -90,6 +104,27 @@ export default function UploadPage() {
         <Link className="button primary block" to={`/c/${cid}/innboks`}>
           Gå til kontroll <ArrowRight size={18} />
         </Link>
+      )}
+      {uploader && (sent.data ?? []).length > 0 && (
+        <section className="card stack" style={{ padding: 0 }}>
+          <h2 style={{ padding: "16px 18px 0" }}>Sendt til regnskapsfører</h2>
+          <div className="list" style={{ padding: "0 18px" }}>
+            {sent.data!.slice(0, 10).map((d) => {
+              const [label, tone] = DOC_STATUS[d.status] ?? ["Mottatt", "neutral"];
+              return (
+                <div key={d.id} className="item">
+                  <span className="grow" style={{ minWidth: 0 }}>
+                    <span className="title" style={{ display: "block", fontSize: "1rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {d.original_filename ?? "Bilag"}
+                    </span>
+                    <span className="sub">{formatDate(d.created_at)}</span>
+                  </span>
+                  <StatusBadge tone={tone}>{label}</StatusBadge>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
       <div className="card tinted row" style={{ alignItems: "flex-start", flexWrap: "nowrap" }}>
         <Lightbulb size={20} style={{ color: "var(--warn)", flex: "none", marginTop: 2 }} />
