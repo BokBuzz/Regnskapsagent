@@ -134,3 +134,25 @@ kostnad. Får du «model not found», finn riktige modell-ID-er i Vertex AI Mode
 - Ikke bruk AI Studio-nøkler (`GEMINI_API_KEY`) med kundedata.
 - Ikke bruk Supabase sin `service_role`-nøkkel eller `postgres`-brukeren i API eller arbeider.
 - Ikke kjør testene mot en ekte database; de sletter skjemaet.
+
+## E-post (invitasjoner)
+
+Invitasjoner sendes på e-post når disse miljøvariablene er satt på API-tjenesten (ellers vises bare lenken i appen):
+
+| Variabel | Eksempel |
+|---|---|
+| `BOKBUZZ_APP_URL` | `https://app.bokbuzz.no` (brukes i lenkene) |
+| `BOKBUZZ_SMTP_HOST` | SMTP-server hos e-postleverandøren (f.eks. en EU-basert tjeneste med databehandleravtale) |
+| `BOKBUZZ_SMTP_PORT` | `587` (STARTTLS) |
+| `BOKBUZZ_SMTP_USER` / `BOKBUZZ_SMTP_PASSWORD` | Legg passordet i Secret Manager, ikke i klartekst |
+| `BOKBUZZ_MAIL_FROM` | `Bokbuzz <no-reply@bokbuzz.no>` (domenet må ha SPF og DKIM hos leverandøren) |
+
+## Regnskapskontor
+
+Et nytt regnskapskontor opprettes av Bokbuzz:
+
+    BOKBUZZ_MIGRATION_DATABASE_URL='postgresql://postgres:<pw>@<host>:5432/postgres' \
+      BOKBUZZ_APP_URL=https://app.bokbuzz.no \
+      python -m bokbuzz.admin create-firm --name "Regnskap AS" --orgnr 999999999 --email leder@kontor.no
+
+Kommandoen skriver ut en admin-lenke (gyldig i 30 dager) som sendes til lederen av kontoret.

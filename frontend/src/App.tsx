@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./lib/auth";
 import BankPage from "./pages/BankPage";
 import CompaniesPage from "./pages/CompaniesPage";
@@ -28,6 +28,7 @@ import YearEndPage from "./pages/YearEndPage";
 import AcceptInvitePage from "./pages/AcceptInvitePage";
 import AcceptFirmInvitePage from "./pages/AcceptFirmInvitePage";
 import FirmPage from "./pages/FirmPage";
+import LegalPage from "./pages/LegalPage";
 import UploadPage from "./pages/UploadPage";
 import VatPage from "./pages/VatPage";
 import VoucherPage from "./pages/VoucherPage";
@@ -35,6 +36,10 @@ import VouchersPage from "./pages/VouchersPage";
 
 export default function App() {
   const { state } = useAuth();
+  const { pathname } = useLocation();
+  // Vilkårene kan leses uten å være logget inn.
+  if (pathname === "/vilkar") return <LegalPage kind="terms" />;
+  if (pathname === "/databehandleravtale") return <LegalPage kind="dpa" />;
   if (state.status === "loading") return <div className="center muted">Laster …</div>;
   if (state.status === "signed_out") return <LoginPage />;
   if (state.status === "needs_mfa_enroll" || state.status === "needs_mfa_verify") return <MfaPage />;

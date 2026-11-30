@@ -41,7 +41,7 @@ export default function VouchersPage() {
               { key: "desc", header: "Beskrivelse", mobile: "primary", sortValue: (v) => v.description,
                 render: (v) => <span style={{ fontWeight: 550 }}>{v.description}</span> },
               { key: "date", header: "Dato", width: "120px", mobile: "meta", sortValue: (v) => v.voucher_date,
-                render: (v) => <span className="num muted">{formatDate(v.voucher_date)}</span> },
+                render: (v) => <span className="tnum muted">{formatDate(v.voucher_date)}</span> },
               { key: "status", header: "Status", width: "150px", mobile: "meta",
                 render: (v) => v.reverses_voucher_id
                   ? <StatusBadge icon={<Undo2 size={12} />}>Reversering</StatusBadge>

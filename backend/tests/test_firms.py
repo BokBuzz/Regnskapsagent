@@ -8,6 +8,7 @@ from conftest import auth, create_company, fake_jpeg, random_orgnr
 from test_team import accept, auth_email, invite
 
 from bokbuzz.firms.service import create_firm
+from bokbuzz.terms import VERSION as TERMS
 
 
 def new_firm(admin, client, name="Regnskap AS"):
@@ -17,7 +18,8 @@ def new_firm(admin, client, name="Regnskap AS"):
     boss = uuid.uuid4()
     p = client.post("/firm-invitations/preview", json={"token": token}, headers=auth(boss)).json()
     assert p == {"firm_name": name, "role": "admin", "email": email, "status": "open"}
-    r = client.post("/firm-invitations/accept", json={"token": token}, headers=auth_email(boss, email))
+    r = client.post("/firm-invitations/accept", json={"token": token, "accepted_terms": TERMS},
+                    headers=auth_email(boss, email))
     assert r.status_code == 200 and r.json()["firm_id"] == str(fid), r.text
     return fid, boss
 
@@ -27,14 +29,15 @@ def add_staff(client, fid, boss):
     t = client.post(f"/firms/{fid}/invitations", json={"email": email}, headers=auth(boss))
     assert t.status_code == 201, t.text
     u = uuid.uuid4()
-    r = client.post("/firm-invitations/accept", json={"token": t.json()["token"]}, headers=auth_email(u, email))
+    r = client.post("/firm-invitations/accept", json={"token": t.json()["token"], "accepted_terms": TERMS},
+                    headers=auth_email(u, email))
     assert r.status_code == 200, r.text
     return u
 
 
 def new_client(client, fid, user, name="Kunde AS", org_form="AS"):
     r = client.post(f"/firms/{fid}/clients", headers=auth(user),
-                    json={"orgnr": random_orgnr(), "name": name, "org_form": org_form})
+                    json={"orgnr": random_orgnr(), "name": name, "org_form": org_form, "accepted_terms": TERMS})
     assert r.status_code == 201, r.text
     return r.json()["id"]
 

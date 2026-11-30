@@ -112,9 +112,9 @@ export default function InvoicesPage() {
                     </span>
                   ) },
                 { key: "date", header: "Fakturadato", width: "120px", mobile: "hide", sortValue: (r) => r.issue_date,
-                  render: (r) => <span className="num muted">{formatDate(r.issue_date)}</span> },
+                  render: (r) => <span className="tnum muted">{formatDate(r.issue_date)}</span> },
                 { key: "due", header: "Forfall", width: "120px", mobile: "meta", sortValue: (r) => r.due_date,
-                  render: (r) => <span className="num muted"><span className="m-only">Forfall </span>{formatDate(r.due_date)}</span> },
+                  render: (r) => <span className="tnum muted"><span className="m-only">Forfall </span>{formatDate(r.due_date)}</span> },
                 { key: "status", header: "Status", width: "130px", mobile: "meta",
                   render: (r) => <InvoiceStatusBadge status={r.derived_status} /> },
                 { key: "amount", header: "Beløp", width: "140px", align: "right", mobile: "right",

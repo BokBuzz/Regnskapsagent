@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 
-from .. import audit, brreg, overview
+from .. import audit, brreg, overview, terms
 from ..bank import service as bank
 from ..compliance import opening_balance, saft, vat_settlement
 from ..documents import service as documents
@@ -23,6 +23,7 @@ from ..invoicing import service as invoicing
 from ..ledger import service as ledger
 from ..ledger.models import VoucherDraft
 from ..ledger.money import oslo_today
+from ..mailer import invitation_mail
 from ..payroll import calc as payroll_calc
 from ..payroll import service as payroll
 from ..projects import service as projects
@@ -47,6 +48,11 @@ def health(services: ServicesDep) -> dict:
     with services.db.tx() as conn:
         conn.execute("select 1")
     return {"status": "ok"}
+
+
+@router.get("/terms")
+def current_terms(principal: PrincipalDep) -> dict:
+    return {"version": terms.VERSION}
 
 
 @router.get("/me")
@@ -85,6 +91,8 @@ class CompanyCreate(BaseModel):
     org_form: Literal["ENK", "AS"] = "ENK"
     modules: list[Literal["taxi"]] = Field(default_factory=list)
     vat_registered: bool = True
+    # Versjonen av vilkår og databehandleravtale brukeren godtok (se GET /terms).
+    accepted_terms: str | None = None
 
     @field_validator("orgnr")
     @classmethod
@@ -97,11 +105,14 @@ class CompanyCreate(BaseModel):
 
 @router.post("/companies", status_code=201)
 def create_company(body: CompanyCreate, principal: PrincipalDep, services: ServicesDep) -> dict:
+    terms.require_current(body.accepted_terms)
     with services.db.tx(principal.user_id) as conn:
         cid = conn.execute(
             "select bokbuzz.create_company_v2(%s, %s, %s, %s, %s) as id",
             [body.orgnr, body.name, body.org_form, sorted(set(body.modules)), body.vat_registered],
         ).fetchone()["id"]
+        terms.record(conn, user_id=principal.user_id, email=principal.email, documents=("terms", "dpa"),
+                     company_id=cid)
         return conn.execute("select * from bokbuzz.companies where id = %s", [cid]).fetchone()
 
 
@@ -920,8 +931,14 @@ def list_invitations(ctx: CompanyDep, services: ServicesDep) -> list[dict]:
 def create_invitation(body: InviteBody, ctx: CompanyDep, services: ServicesDep) -> dict:
     """Svaret har engangstokenet. Det vises bare her og lagres bare som hash."""
     with services.db.tx(ctx.user_id) as conn:
-        return team.invite(conn, company_id=ctx.company_id, actor=ctx.user_id, email=body.email,
-                           role=body.role, access_expires_at=body.access_expires_at)
+        inv = team.invite(conn, company_id=ctx.company_id, actor=ctx.user_id, email=body.email,
+                          role=body.role, access_expires_at=body.access_expires_at)
+        name = conn.execute("select name from bokbuzz.companies where id = %s", [ctx.company_id]).fetchone()["name"]
+    link = f"{services.settings.app_url.rstrip('/')}/invitasjon/{inv['token']}"
+    sent = services.mailer.send(invitation_mail(to=inv["email"], inviter=ctx.principal.email, where=name,
+                                                role_label=team.ROLE_LABEL[body.role], link=link,
+                                                days=team.INVITE_TTL.days))
+    return {**inv, "email_sent": sent}
 
 
 @router.delete("/companies/{company_id}/invitations/{invitation_id}", status_code=204)
@@ -972,9 +989,15 @@ def firm_clients(firm_id: UUID, principal: PrincipalDep, services: ServicesDep) 
 @router.post("/firms/{firm_id}/clients", status_code=201)
 def create_firm_client(firm_id: UUID, body: CompanyCreate, principal: PrincipalDep, services: ServicesDep) -> dict:
     with services.db.tx(principal.user_id) as conn:
-        return firms.create_client(conn, firm_id=firm_id, actor=principal.user_id, orgnr=body.orgnr,
-                                   name=body.name, org_form=body.org_form, modules=list(body.modules),
-                                   vat_registered=body.vat_registered)
+        firms.get_firm(conn, firm_id, principal.user_id)  # 404 før noe annet for dem som ikke er ansatt
+        terms.require_current(body.accepted_terms)
+        row = firms.create_client(conn, firm_id=firm_id, actor=principal.user_id, orgnr=body.orgnr,
+                                  name=body.name, org_form=body.org_form, modules=list(body.modules),
+                                  vat_registered=body.vat_registered)
+        # Kontoret bekrefter at det har oppdrag og databehandleravtale med kunden.
+        terms.record(conn, user_id=principal.user_id, email=principal.email, documents=("dpa",),
+                     company_id=row["id"], firm_id=firm_id)
+        return row
 
 
 @router.get("/firms/{firm_id}/members")
@@ -1017,7 +1040,13 @@ def firm_invitations(firm_id: UUID, principal: PrincipalDep, services: ServicesD
 def create_firm_invitation(firm_id: UUID, body: FirmInviteBody, principal: PrincipalDep,
                            services: ServicesDep) -> dict:
     with services.db.tx(principal.user_id) as conn:
-        return firms.invite(conn, firm_id=firm_id, actor=principal.user_id, email=body.email, role=body.role)
+        inv = firms.invite(conn, firm_id=firm_id, actor=principal.user_id, email=body.email, role=body.role)
+        name = firms.get_firm(conn, firm_id, principal.user_id)["name"]
+    link = f"{services.settings.app_url.rstrip('/')}/kontor-invitasjon/{inv['token']}"
+    sent = services.mailer.send(invitation_mail(
+        to=inv["email"], inviter=principal.email, where=name,
+        role_label="admin" if body.role == "admin" else "regnskapsfører", link=link, days=firms.INVITE_TTL.days))
+    return {**inv, "email_sent": sent}
 
 
 @router.delete("/firms/{firm_id}/invitations/{invitation_id}", status_code=204)
@@ -1034,10 +1063,17 @@ def preview_firm_invitation(body: TokenBody, principal: PrincipalDep, services: 
         return firms.preview(conn, body.token)
 
 
+class FirmAcceptBody(TokenBody):
+    accepted_terms: str | None = None
+
+
 @router.post("/firm-invitations/accept")
-def accept_firm_invitation(body: TokenBody, principal: PrincipalDep, services: ServicesDep) -> dict:
+def accept_firm_invitation(body: FirmAcceptBody, principal: PrincipalDep, services: ServicesDep) -> dict:
+    terms.require_current(body.accepted_terms)
     with services.db.tx(principal.user_id) as conn:
         fid = firms.accept(conn, token=body.token, email=principal.email)
+        terms.record(conn, user_id=principal.user_id, email=principal.email, documents=("terms", "dpa"),
+                     firm_id=fid)
     return {"firm_id": fid}
 
 
@@ -1045,6 +1081,13 @@ def accept_firm_invitation(body: TokenBody, principal: PrincipalDep, services: S
 def company_firm(ctx: CompanyDep, services: ServicesDep) -> dict | None:
     with services.db.tx(ctx.user_id) as conn:
         return firms.company_firm(conn, ctx.company_id)
+
+
+@router.get("/companies/{company_id}/terms")
+def company_terms(ctx: CompanyDep, services: ServicesDep) -> list[dict]:
+    """Hvem som har godtatt vilkår og databehandleravtale for selskapet, og hvilken versjon."""
+    with services.db.tx(ctx.user_id) as conn:
+        return terms.for_company(conn, ctx.company_id)
 
 
 @router.delete("/companies/{company_id}/firm", status_code=204)

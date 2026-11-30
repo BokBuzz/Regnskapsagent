@@ -5,6 +5,7 @@ import { Avatar, ErrorBox, Loading, Logo, Notice, StatusBadge } from "../compone
 import type { Entity, Module, OrgForm } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useLoad } from "../lib/useLoad";
+import { TERMS_VERSION } from "./LegalPage";
 
 const ORG_FORM_LABEL: Record<string, string> = { ENK: "Enkeltpersonforetak", AS: "Aksjeselskap" };
 
@@ -86,6 +87,7 @@ export function Onboarding({ firmId, onCancel }: { firmId?: string; onCancel?: (
   const [orgForm, setOrgForm] = useState<OrgForm>("ENK");
   const [taxi, setTaxi] = useState(false);
   const [accepted, setAccepted] = useState(false);
+  const [terms, setTerms] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const known = entity?.org_form === "ENK" || entity?.org_form === "AS";
@@ -119,6 +121,7 @@ export function Onboarding({ firmId, onCancel }: { firmId?: string; onCancel?: (
       const input = {
         orgnr: orgnr.replace(/\s/g, ""), name, org_form: orgForm, modules,
         vat_registered: entity ? entity.vat_registered : true,
+        accepted_terms: TERMS_VERSION,
       };
       if (firmId) {
         const c = await api.createFirmClient(firmId, input);
@@ -212,7 +215,15 @@ export function Onboarding({ firmId, onCancel }: { firmId?: string; onCancel?: (
                 ikke regnskapet for meg.</span>
             )}
           </label>
-          <button className="primary block" disabled={busy || !name.trim() || !accepted || unsupported}
+          <label className="check confirm">
+            <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
+            <span>
+              {firmId ? "Kontoret godtar" : "Jeg godtar"} <a href="/vilkar" target="_blank" rel="noreferrer">vilkårene</a> og{" "}
+              <a href="/databehandleravtale" target="_blank" rel="noreferrer">databehandleravtalen</a>
+              {firmId ? " for denne kunden" : ""}.
+            </span>
+          </label>
+          <button className="primary block" disabled={busy || !name.trim() || !accepted || !terms || unsupported}
             onClick={() => void create()}>
             {firmId ? "Opprett kunde" : "Opprett regnskap"}
           </button>

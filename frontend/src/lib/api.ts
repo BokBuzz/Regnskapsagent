@@ -29,6 +29,7 @@ export interface NewCompany {
   org_form: OrgForm;
   modules: Module[];
   vat_registered: boolean;
+  accepted_terms: string;
 }
 
 export interface DraftLine {
@@ -223,6 +224,7 @@ export interface FirmInvitation {
   created_at: string;
   expires_at: string;
   token?: string;
+  email_sent?: boolean;
 }
 
 export interface FirmInvitationPreview {
@@ -247,6 +249,7 @@ export interface Invitation {
   created_at: string;
   expires_at: string;
   token?: string;
+  email_sent?: boolean;
 }
 
 export interface InvitationPreview {
@@ -930,8 +933,8 @@ export class Api {
   revokeFirmInvitation = (fid: string, id: string) => this.request<void>("DELETE", `/firms/${fid}/invitations/${id}`);
   previewFirmInvitation = (token: string) =>
     this.request<FirmInvitationPreview>("POST", "/firm-invitations/preview", { token });
-  acceptFirmInvitation = (token: string) =>
-    this.request<{ firm_id: string }>("POST", "/firm-invitations/accept", { token });
+  acceptFirmInvitation = (token: string, acceptedTerms: string) =>
+    this.request<{ firm_id: string }>("POST", "/firm-invitations/accept", { token, accepted_terms: acceptedTerms });
   companyFirm = (cid: string) => this.request<CompanyFirm | null>("GET", `/companies/${cid}/firm`);
   endCompanyFirm = (cid: string) => this.request<void>("DELETE", `/companies/${cid}/firm`);
   subscription = (cid: string) => this.request<Subscription>("GET", `/companies/${cid}/subscription`);

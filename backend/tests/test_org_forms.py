@@ -8,6 +8,7 @@ from test_proposals import receipt, run_jobs, upload
 from bokbuzz.ai.base import ModelRouter
 from bokbuzz.ai.fake import FakeModel
 from bokbuzz.proposals.prompt import build_prompt
+from bokbuzz.terms import VERSION as TERMS
 
 
 def _accounts(client, company, user) -> set[str]:
@@ -16,7 +17,7 @@ def _accounts(client, company, user) -> set[str]:
 
 def test_create_as_via_api_gets_as_chart(client, user):
     r = client.post("/companies", headers=auth(user),
-                    json={"orgnr": random_orgnr(), "name": "Test AS", "org_form": "AS"})
+                    json={"orgnr": random_orgnr(), "name": "Test AS", "org_form": "AS", "accepted_terms": TERMS})
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["org_form"] == "AS" and body["modules"] == []
@@ -27,10 +28,11 @@ def test_create_as_via_api_gets_as_chart(client, user):
 
 def test_enk_with_and_without_taxi_module(client, user):
     plain = client.post("/companies", headers=auth(user),
-                        json={"orgnr": random_orgnr(), "name": "Frisør Hansen", "org_form": "ENK"}).json()
+                        json={"orgnr": random_orgnr(), "name": "Frisør Hansen", "org_form": "ENK",
+                              "accepted_terms": TERMS}).json()
     taxi = client.post("/companies", headers=auth(user),
                        json={"orgnr": random_orgnr(), "name": "Ola Taxi", "org_form": "ENK",
-                             "modules": ["taxi"]}).json()
+                             "modules": ["taxi"], "accepted_terms": TERMS}).json()
     assert "2070" in _accounts(client, plain["id"], user)
     assert "6790" not in _accounts(client, plain["id"], user)
     assert {"6790", "1570", "3010"} <= _accounts(client, taxi["id"], user)
@@ -39,7 +41,7 @@ def test_enk_with_and_without_taxi_module(client, user):
 def test_unsupported_org_form_and_module_rejected(client, user):
     for extra in ({"org_form": "NUF"}, {"org_form": "ENK", "modules": ["fisk"]}):
         r = client.post("/companies", headers=auth(user),
-                        json={"orgnr": random_orgnr(), "name": "X", **extra})
+                        json={"orgnr": random_orgnr(), "name": "X", **extra, "accepted_terms": TERMS})
         assert r.status_code == 422
 
 

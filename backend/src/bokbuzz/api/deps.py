@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated
 from uuid import UUID
 
@@ -14,6 +14,7 @@ from ..config import Settings
 from ..db import Database
 from ..documents.storage import DocumentStorage
 from ..ledger.service import member_role
+from ..mailer import Mailer, NoMailer
 
 
 @dataclass
@@ -22,6 +23,7 @@ class Services:
     db: Database
     storage: DocumentStorage
     verifier: TokenVerifier
+    mailer: Mailer = field(default_factory=NoMailer)
 
 
 def get_services(request: Request) -> Services:

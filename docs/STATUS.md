@@ -195,6 +195,20 @@ Gevinst eller tap ved salg av driftsmiddel føres som manuelt bilag. Saldoavskri
 Gjenstår til pilot: databehandleravtale og vilkår som dokumenter, e-postutsending av invitasjoner (lenken kopieres i dag),
 grupperingskoder, virusskanning og restore-øvelse.
 
+## Runde 15 (30.11.2026): fase 8 del 2, vilkår, e-post og RLS
+
+| Område | Hva | Testet |
+|---|---|---|
+| Vilkår og databehandleravtale | Sidene /vilkar og /databehandleravtale (kan leses uten innlogging, versjon 2026-11-30). Den som oppretter selskap, regnskapskontorets admin og ansatte, og kontoret per kunde godtar dem. Hvem, hvilket dokument, versjon og tidspunkt lagres og endres aldri | 3 tester |
+| Invitasjoner på e-post | Invitasjoner til selskap og kontor sendes på e-post når SMTP er satt opp (BOKBUZZ_SMTP_HOST, _PORT, _USER, _PASSWORD, BOKBUZZ_MAIL_FROM, BOKBUZZ_APP_URL). Uten oppsett vises lenken som før. Lenken lagres aldri i klartekst | 2 tester |
+| RLS på referansetabeller | vat_codes, vat_rates, aga_rates og account_templates har RLS med lesetilgang for appen og arbeideren | 1 test |
+| Design | Mobil: tabellrader viser navn og beløp på samme linje, fristmerker legger seg under teksten, datoer i brødskrift i stedet for monospace | Klikket gjennom |
+
+**Migrasjon 0014** må kjøres i Supabase før merge.
+**VERIFISER med jurist:** vilkårene og databehandleravtalen er utkast (Bokbuzz sitt org.nr., ansvarsbegrensning, verneting
+og varslingsfrist må fylles ut eller vurderes). Teksten står i `frontend/src/pages/LegalPage.tsx`; øk versjonen i både
+`LegalPage.tsx` og `backend/src/bokbuzz/terms.py` ved endring.
+
 ## Gjenstår (neste runder)
 
 - **Fase 0 (eier):** rotere lekket legitimasjon, deaktivere n8n-webhooken, regnskapsfører starter

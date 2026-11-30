@@ -51,6 +51,14 @@ class Settings(BaseSettings):
     # Kostnadstak for KI per selskap og måned. Når taket er nådd, konteres bilag manuelt.
     ai_monthly_cap_usd: float | None = 5.0
 
+    # Appens adresse (brukes i lenker i e-post) og e-post over SMTP. Uten smtp_host sendes ingen e-post.
+    app_url: str = "http://localhost:5173"
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: SecretStr | None = None
+    mail_from: str = "Bokbuzz <no-reply@bokbuzz.no>"
+
     # Godkjenning (to klikk) og jobbkø
     review_token_ttl_seconds: int = 30 * 60
     job_lease_seconds: int = 300

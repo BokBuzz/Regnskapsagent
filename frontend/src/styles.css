@@ -446,10 +446,11 @@ a.card:hover, a.tile:hover { transform: translateY(-2px); box-shadow: 0 1px 2px 
 @media (max-width: 640px) {
   .dt.stack-mobile thead { display: none; }
   .dt.stack-mobile, .dt.stack-mobile tbody, .dt.stack-mobile tfoot { display: block; }
-  .dt.stack-mobile tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .dt.stack-mobile tr { display: grid; grid-template-columns: 1fr auto; grid-auto-flow: row dense; gap: 2px 12px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
   .dt.stack-mobile tbody tr:last-child { border-bottom: 0; }
   .dt.stack-mobile td { padding: 0; border: 0; text-align: left; }
-  .dt.stack-mobile td.primary-cell { grid-column: 1; }
+  /* Navnet står alltid øverst til venstre og beløpet til høyre; meta-linjene kommer under. */
+  .dt.stack-mobile td.primary-cell { grid-column: 1; grid-row: 1; }
   .dt.stack-mobile td.right, .dt.stack-mobile td.m-right { grid-column: 2; grid-row: 1; text-align: right; }
   .dt.stack-mobile td.meta { grid-column: 1 / -1; font-size: 0.82rem; color: var(--muted); }
   .dt.stack-mobile td.meta:empty { display: none; }
@@ -727,3 +728,12 @@ h2.h3 { font-family: var(--sans); font-size: 1.02rem; font-weight: 650; letter-s
 .sidebar a.nav.back-to-firm { margin-bottom: 6px; font-size: 0.85rem; }
 .install-hint { display: flex; align-items: flex-start; gap: 12px; }
 .install-hint .avatar { background: var(--honey-soft); color: var(--warn); }
+
+/* Datoer og små tall i løpende tekst: tabulære sifre i brødskriften, ikke monospace. */
+.tnum { font-variant-numeric: tabular-nums; }
+/* Smal skjerm: fristmerket går under teksten i stedet for å klemme den. */
+@media (max-width: 560px) {
+  .deadline { flex-wrap: wrap; row-gap: 6px; }
+  .deadline > .grow { flex: 1 1 calc(100% - 66px); min-width: 0; }
+  .deadline > .status { margin-left: 66px; margin-top: 0; }
+}
