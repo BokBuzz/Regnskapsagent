@@ -121,6 +121,18 @@ Ingen databasemigrasjon i denne runden.
 **Migrasjon 0008** (`vendor_rules` og insert-rett på `proposals` for appen, brukt av Korriger) må kjøres i Supabase
 før merge.
 
+## Runde 10 (30.11.2026): fase 5, team og abonnement
+
+| Område | Hva | Testet |
+|---|---|---|
+| Roller | Nye roller: opplaster (laster opp bilag, ser ikke regnskapet; API-et sperrer alle andre ruter) og revisor (lesetilgang til en sluttdato, maks ett år). Medlemskap med utløpsdato gir ingen tilgang etter datoen. Et selskap har alltid minst én eier (databasetrigger) | 3 tester |
+| Invitasjoner | Eieren lager en engangslenke for en e-postadresse og rolle. Bare hashen lagres, lenken gjelder i 7 dager, og den som godtar må være logget inn med samme e-post. Ny invitasjon til samme adresse erstatter den gamle. Eieren kan trekke tilbake, endre rolle og fjerne medlemmer; alle kan gå ut selv. Alt logges i revisjonssporet | 4 tester |
+| Abonnement | Hvert selskap får 30 dagers prøveperiode (nye automatisk, eksisterende fra migrasjonen). Status vises på Team-siden. Ingen betalingskobling ennå (eiers valg 30.11): Stripe eller Vipps kan kobles på senere og oppdatere status via webhook | 1 test |
+| Frontend | Team og abonnement-side (medlemmer, roller, invitasjon med kopierbar lenke, ventende invitasjoner), side for å godta invitasjon, egen visning for opplaster | vitest (27), `tsc`, bygg, klikket gjennom i nettleser |
+
+**Migrasjon 0009** må kjøres i Supabase før merge. E-post med invitasjonen sendes ikke ennå: eieren kopierer lenken.
+Pris er ikke satt.
+
 ## Gjenstår (neste runder)
 
 - **Fase 0 (eier):** rotere lekket legitimasjon, deaktivere n8n-webhooken, regnskapsfører starter

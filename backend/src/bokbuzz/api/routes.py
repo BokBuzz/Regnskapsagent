@@ -3,7 +3,7 @@ gjennom get_company, som krever medlemskap."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -25,6 +25,8 @@ from ..payroll import service as payroll
 from ..proposals import vendor_rules
 from ..proposals.validation import valid_orgnr
 from ..review import service as review
+from ..team import service as team
+from ..team import subscription
 from ..vat import return_draft as vat_return
 from ..vat.submission import NotConfigured
 from .deps import CompanyDep, PrincipalDep, ServicesDep
@@ -861,3 +863,81 @@ def register_invoice_payment(invoice_id: UUID, body: PaymentBody, ctx: CompanyDe
         return invoicing.register_payment(conn, company_id=ctx.company_id, actor=ctx.user_id,
                                           invoice_id=invoice_id, amount_ore=body.amount_ore,
                                           paid_date=body.paid_date, account=body.account, confirm=body.confirm)
+
+
+# ---------------------------------------------------------------------------
+# Team og abonnement
+# ---------------------------------------------------------------------------
+@router.get("/companies/{company_id}/members")
+def list_members(ctx: CompanyDep, services: ServicesDep) -> list[dict]:
+    with services.db.tx(ctx.user_id) as conn:
+        return team.list_members(conn, ctx.company_id, ctx.user_id, ctx.principal.email)
+
+
+class MemberBody(BaseModel):
+    role: Literal["owner", "accountant", "uploader", "reader", "auditor"]
+    access_expires_at: datetime | None = None
+
+
+@router.patch("/companies/{company_id}/members/{user_id}")
+def update_member(user_id: UUID, body: MemberBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return team.update_member(conn, company_id=ctx.company_id, actor=ctx.user_id, user_id=user_id,
+                                  role=body.role, access_expires_at=body.access_expires_at)
+
+
+@router.delete("/companies/{company_id}/members/{user_id}", status_code=204)
+def remove_member(user_id: UUID, ctx: CompanyDep, services: ServicesDep) -> Response:
+    with services.db.tx(ctx.user_id) as conn:
+        team.remove_member(conn, company_id=ctx.company_id, actor=ctx.user_id, user_id=user_id)
+    return Response(status_code=204)
+
+
+class InviteBody(BaseModel):
+    email: str = Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    role: Literal["owner", "accountant", "uploader", "reader", "auditor"]
+    access_expires_at: datetime | None = None
+
+
+@router.get("/companies/{company_id}/invitations")
+def list_invitations(ctx: CompanyDep, services: ServicesDep) -> list[dict]:
+    with services.db.tx(ctx.user_id) as conn:
+        return team.list_invitations(conn, ctx.company_id, ctx.user_id)
+
+
+@router.post("/companies/{company_id}/invitations", status_code=201)
+def create_invitation(body: InviteBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    """Svaret har engangstokenet. Det vises bare her og lagres bare som hash."""
+    with services.db.tx(ctx.user_id) as conn:
+        return team.invite(conn, company_id=ctx.company_id, actor=ctx.user_id, email=body.email,
+                           role=body.role, access_expires_at=body.access_expires_at)
+
+
+@router.delete("/companies/{company_id}/invitations/{invitation_id}", status_code=204)
+def revoke_invitation(invitation_id: UUID, ctx: CompanyDep, services: ServicesDep) -> Response:
+    with services.db.tx(ctx.user_id) as conn:
+        team.revoke(conn, company_id=ctx.company_id, actor=ctx.user_id, invitation_id=invitation_id)
+    return Response(status_code=204)
+
+
+class TokenBody(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
+
+@router.post("/invitations/preview")
+def preview_invitation(body: TokenBody, principal: PrincipalDep, services: ServicesDep) -> dict:
+    with services.db.tx(principal.user_id) as conn:
+        return team.preview(conn, body.token)
+
+
+@router.post("/invitations/accept")
+def accept_invitation(body: TokenBody, principal: PrincipalDep, services: ServicesDep) -> dict:
+    with services.db.tx(principal.user_id) as conn:
+        cid = team.accept(conn, token=body.token, email=principal.email)
+    return {"company_id": cid}
+
+
+@router.get("/companies/{company_id}/subscription")
+def get_subscription(ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return subscription.get(conn, ctx.company_id, ctx.user_id, payments_available=False)

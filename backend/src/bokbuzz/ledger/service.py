@@ -36,7 +36,8 @@ VAT_TOLERANCE_ORE = 1  # avvik per linje mellom oppgitt og beregnet MVA (verifis
 # ---------------------------------------------------------------------------
 def member_role(conn: Conn, company_id: UUID, user_id: UUID) -> str | None:
     row = conn.execute(
-        "select role from bokbuzz.company_members where company_id = %s and user_id = %s",
+        "select role from bokbuzz.company_members where company_id = %s and user_id = %s"
+        " and (expires_at is null or expires_at > now())",
         [company_id, user_id],
     ).fetchone()
     return row["role"] if row else None

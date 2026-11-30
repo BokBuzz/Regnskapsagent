@@ -53,7 +53,7 @@ def build(conn: Conn, company_id: UUID, year: int, term: int) -> tuple[VoucherDr
 
 
 def get(conn: Conn, company_id: UUID, actor: UUID, year: int, term: int) -> dict:
-    ledger.require_role(conn, company_id, actor, frozenset({"owner", "accountant", "reader"}))
+    ledger.require_role(conn, company_id, actor, frozenset({"owner", "accountant", "reader", "auditor"}))
     draft, info = build(conn, company_id, year, term)
     t = info["term"]
     posted = conn.execute(

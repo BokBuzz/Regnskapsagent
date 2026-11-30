@@ -1,5 +1,5 @@
-import { Link, NavLink, Outlet, useLocation, useParams } from "react-router-dom";
-import { BookCheck, Camera, FileText, Inbox, Landmark, LayoutDashboard, LogOut, PieChart, Receipt, Wallet } from "lucide-react";
+import { Link, Navigate, NavLink, Outlet, useLocation, useParams } from "react-router-dom";
+import { BookCheck, Camera, FileText, Inbox, Landmark, LayoutDashboard, LogOut, PieChart, Receipt, Users, Wallet } from "lucide-react";
 import { LogoMark } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { useLoad } from "../lib/useLoad";
@@ -11,10 +11,34 @@ export default function CompanyLayout() {
   const { pathname } = useLocation();
   const { api, signOut } = useAuth();
   const { data: company } = useLoad(() => api.company(cid), [api, cid]);
-  const { data: pending } = useLoad(() => api.proposals(cid, "pending"), [api, cid, pathname.includes("/innboks")]);
+  const uploader = company?.role === "uploader";
+  const { data: pending } = useLoad(
+    () => (company && !uploader ? api.proposals(cid, "pending") : Promise.resolve([])),
+    [api, cid, company, uploader, pathname.includes("/innboks")]);
   const count = pending?.length ?? 0;
   // «Regnskap» i bunnmenyen samler saldobalanse, bank, bokførte bilag, MVA og lønn.
-  const inBooks = /\/(rapport|bilag|mva|lonn|bank|inngaende-balanse|saft|regler)(\/|$)/.test(pathname);
+  const inBooks = /\/(rapport|bilag|mva|lonn|bank|inngaende-balanse|saft|regler|team)(\/|$)/.test(pathname);
+
+  // Opplasteren ser bare opplastingen, ikke regnskapet.
+  if (uploader && !pathname.endsWith("/opplasting")) return <Navigate to={`/c/${cid}/opplasting`} replace />;
+  if (uploader) {
+    return (
+      <div className="shell uploader">
+        <div>
+          <header className="topbar">
+            <div className="inner">
+              <Link to="/" className="home-logo" aria-label="Bokbuzz, alle selskaper" style={{ display: "flex" }}><LogoMark size={28} /></Link>
+              <span className="company-chip"><span className="name">{company?.name}</span></span>
+              <button className="ghost icon" aria-label="Logg ut" title="Logg ut" onClick={() => void signOut()}>
+                <LogOut size={20} />
+              </button>
+            </div>
+          </header>
+          <main className="page"><Outlet /></main>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="shell">
@@ -30,6 +54,9 @@ export default function CompanyLayout() {
         <NavLink to="rapport" className="nav"><PieChart size={18} /> Saldobalanse</NavLink>
         <NavLink to="mva" className="nav"><Receipt size={18} /> MVA-melding</NavLink>
         <NavLink to="lonn" className="nav"><Wallet size={18} /> Lønn</NavLink>
+        {(company?.role === "owner" || company?.role === "accountant") && (
+          <NavLink to="team" className="nav"><Users size={18} /> Team</NavLink>
+        )}
         <div className="foot">Bokbuzz foreslår. Du bestemmer.</div>
       </aside>
 
