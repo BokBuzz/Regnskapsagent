@@ -10,7 +10,7 @@ from uuid import UUID
 from .db import Conn
 from .errors import ValidationFailed
 
-VERSION = "2026-11-30"
+VERSION = "2026-12-01"
 
 
 def require_current(version: str | None) -> None:

@@ -1,0 +1,98 @@
+name: App (iOS til TestFlight)
+
+# Bygger iOS-appen på en Mac hos GitHub og laster den opp til TestFlight. Eier har ikke Mac, så dette
+# erstatter Xcode lokalt. Kjøres bare manuelt (Actions → «App (iOS til TestFlight)» → Run workflow),
+# så pull requests fra andre aldri får tilgang til nøklene.
+#
+# Krever disse hemmelighetene (Settings → Secrets and variables → Actions → Secrets):
+#   ASC_KEY_ID         Key ID for App Store Connect API-nøkkelen (rolle Admin, se docs/APPBUTIKK.md)
+#   ASC_ISSUER_ID      Issuer ID fra samme side i App Store Connect
+#   ASC_KEY_P8         Hele innholdet i AuthKey_XXXX.p8 (fra -----BEGIN PRIVATE KEY----- til END)
+# og variabelen APPLE_TEAM_ID (Team ID fra developer.apple.com, for eksempel U8F598T77M).
+# Signeringen skjer automatisk med API-nøkkelen (Apple lager sertifikat og profil i skyen).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Miljø for appen
+        run: |
+          {
+            echo "VITE_API_URL=${{ vars.APP_API_URL || 'https://api.bokbuzz.no' }}"
+            echo "VITE_SUPABASE_URL=${{ vars.APP_SUPABASE_URL || 'https://ihmjkupqpgixmnguixds.supabase.co' }}"
+            echo "VITE_SUPABASE_ANON_KEY=${{ vars.APP_SUPABASE_ANON_KEY || 'mangler' }}"
+          } > .env.app
+      - run: npm run build:app
+      - name: API-nøkkel til App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          test -n "$ASC_KEY_ID" || { echo "Mangler hemmeligheten ASC_KEY_ID"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+      - name: Bygg (archive)
+        working-directory: frontend/ios/App
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            archive
+      - name: Last opp til TestFlight
+        working-directory: frontend/ios/App
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - name: Fjern nøkkelen
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"

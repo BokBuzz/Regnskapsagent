@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, ChevronRight, FileText, LogOut, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronRight, FileText, LifeBuoy, LogOut, ShieldCheck, Trash2 } from "lucide-react";
 import { ErrorBox, Logo, Notice } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { isNativeApp, platform } from "../lib/native";
@@ -45,6 +45,7 @@ export default function AccountPage() {
         <Link className="item" to="/personvern"><ShieldCheck size={20} /><span className="grow title">Personvern</span><ChevronRight className="chev" size={20} /></Link>
         <Link className="item" to="/vilkar"><FileText size={20} /><span className="grow title">Vilkår for bruk</span><ChevronRight className="chev" size={20} /></Link>
         <Link className="item" to="/databehandleravtale"><FileText size={20} /><span className="grow title">Databehandleravtale</span><ChevronRight className="chev" size={20} /></Link>
+        <Link className="item" to="/support"><LifeBuoy size={20} /><span className="grow title">Kontakt og hjelp</span><ChevronRight className="chev" size={20} /></Link>
       </div>
 
       <button className="block" onClick={() => void signOut()}><LogOut size={18} /> Logg ut</button>
