@@ -1,8 +1,8 @@
 name: App (Android)
 
 # Bygger Android-appen (APK for testing) når appen eller nettsiden endres. Filen lastes opp som
-# artefakt på kjøringen og kan installeres på en Android-telefon. iOS bygges i Xcode på en Mac
-# (se docs/APPBUTIKK.md). Adressene til API og Supabase hentes fra repo-variablene
+# artefakt på kjøringen og kan installeres på en Android-telefon. iOS bygges på en Mac hos GitHub
+# med ios-testflight.yml (se docs/APPBUTIKK.md, punkt 4b). Adressene til API og Supabase hentes fra repo-variablene
 # APP_API_URL, APP_SUPABASE_URL og APP_SUPABASE_ANON_KEY (Settings → Secrets and variables → Actions).
 
 on:

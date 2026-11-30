@@ -85,7 +85,7 @@ Pris 25 USD én gang.
 
 | Hva | Merk |
 |---|---|
-| Mac med Xcode 26 | Trengs for å bygge og laste opp iOS-appen. Alternativ: byggetjeneste i skyen (Codemagic, Ionic Appflow) |
+| Mac med Xcode 26 | **Trengs ikke.** Eier har bare Windows, så iOS bygges på en Mac hos GitHub (se punkt 4b) |
 | Android Studio | Gratis, Windows, Mac eller Linux |
 | Ekte Android-telefon | Kreves for Googles enhetsverifisering |
 
@@ -141,6 +141,35 @@ Ikke gjort, må eier gjøre:
 - Android-signeringsnøkkelen (upload key) må tas vare på. Bruk Play App Signing, så kan den byttes om den mistes,
   og så kan appen flyttes til en organisasjonskonto senere.
 - Nye ikoner: legg nye `assets/icon-*.png` og `assets/splash*.png`, og kjør `npx @capacitor/assets generate`.
+
+## 4b. iOS uten Mac: bygg i GitHub Actions
+
+Repoet er offentlig, så GitHubs Mac-maskiner er gratis å bruke. Arbeidsflyten
+`.github/workflows/ios-testflight.yml` bygger appen og laster den opp til TestFlight. Den kjøres bare
+manuelt, så ingen pull request får tilgang til nøklene.
+
+Engangsoppsett (eier gjør dette selv, nøkkelen skal aldri limes inn i en chat):
+
+1. App Store Connect → **Users and Access → Integrations → App Store Connect API**. Første gang må du
+   trykke *Request Access* og godta vilkårene for API-et.
+2. Under *Team Keys*: **Generate API Key**, navn «GitHub Actions», tilgang **Admin**. Admin trengs for at
+   Apple skal kunne lage distribusjonssertifikat og profil i skyen (cloud signing). **[SJEKK at App
+   Manager er nok hvis du vil ha minst mulig tilgang. Da må sertifikatet lages på annen måte.]**
+3. Last ned `AuthKey_XXXX.p8`. Den kan bare lastes ned én gang. Noter *Key ID* og *Issuer ID*.
+4. GitHub → repoet → **Settings → Secrets and variables → Actions**:
+   - Secrets: `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (hele innholdet i .p8-fila).
+   - Variables: `APPLE_TEAM_ID` = Team ID fra developer.apple.com (Membership).
+5. **Actions → «App (iOS til TestFlight)» → Run workflow.** Byggnummeret er kjøringsnummeret, så hver
+   kjøring gir et nytt bygg. Etter 10–30 minutter dukker bygget opp under TestFlight i App Store Connect.
+
+Første kjøring kan feile på ting vi ikke kan teste uten Mac (navnet på Xcode-skjemaet, `macos-26`-maskinen
+eller signeringen). Feilmeldingen står i loggen, og den rettes i arbeidsflyten. Alternativer hvis GitHub
+ikke fungerer: Codemagic (500 gratis Mac-minutter i måneden) eller en leid Mac i skyen (MacinCloud).
+Xcode Cloud krever Xcode på en Mac for å settes opp første gang, så det passer ikke.
+
+**Skjermbilder uten Mac:** Apple godtar skjermbilder som viser appen slik den er. Siden appen er den samme
+nettappen, kan de tas i en nettleser med iPhone-størrelse (430 × 932, skala 3) mot den ferdige versjonen,
+og så kjøres `store/lag-butikkbilder.mjs`.
 
 ## 5. Butikkoppføring
 
@@ -328,7 +357,7 @@ Ikke samlet inn: posisjon, kontakter, helse, nettleserhistorikk, søk, kjøp, di
 | Uke | Apple | Google | Merk |
 |---|---|---|---|
 | 0 | Meld deg inn som individual, svar på trader-spørsmålet | Lag personlig konto, ID- og enhetsverifisering | Begge kan ta noen dager |
-| 1 | Første bygg til **TestFlight, interne testere** (inntil 100 personer med tilgang til App Store Connect, ingen gjennomgang hos Apple) | Første .aab til **intern testing** (inntil 100), deretter **lukket test** | Lag demokontoen |
+| 1 | Første bygg via GitHub Actions (punkt 4b) til **TestFlight, interne testere** (inntil 100 personer med tilgang til App Store Connect, ingen gjennomgang hos Apple) | Første .aab til **intern testing** (inntil 100), deretter **lukket test** | Lag demokontoen |
 | 1 | Send samme bygg til **TestFlight, eksterne testere** (offentlig lenke). Første bygg går gjennom Apples beta-gjennomgang. **Her får vi første signal om 5.1.1(ix).** | Rekrutter **minst 12, helst 15–20** testere (pilotkunder, familie, venner med Android) til lukket test. De melder seg på via en lenke | Testere må ha Android og en Google-konto |
 | 1–3 | Pilotkundene bruker appen. Rett feil, nye bygg til TestFlight | **14 sammenhengende dager** med minst 12 påmeldte. Be testerne åpne appen flere ganger og sende et bilag | Google ser på om testerne faktisk bruker appen |
 | 3 | Ta nye skjermbilder fra appen, kjør skriptet, fyll ut butikkoppføringen | *Apply for production*. Svar på spørsmålene med det testerne sa og hva som ble rettet | Google svarer vanligvis innen 7 dager |
