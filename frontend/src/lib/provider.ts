@@ -11,13 +11,13 @@
 export const PROVIDER = {
   kind: "privatperson" as "privatperson" | "enk" | "as",
   /** Fullt juridisk navn, slik det står i Apple- og Google-kontoen. Vises som utvikler/selger i butikkene. */
-  legalName: "[Fullt navn]",
+  legalName: "Merhawi Okbay",
   orgNr: null as string | null,
   /** Adressen som oppgis som «trader»-adresse i EU. Kan være en postboks med dokumentasjon. */
-  address: "[Adresse, postnummer og sted]",
-  supportEmail: "[support@bokbuzz.no]",
-  privacyEmail: "[personvern@bokbuzz.no]",
-  phone: "[+47 …]",
+  address: "Nordre Hallset veg 53, Trondheim",
+  supportEmail: "merhawi@bokbuzz.no",
+  privacyEmail: "merhawi@bokbuzz.no",
+  phone: "+47 459 28 588",
 };
 
 /** «levert av Ola Nordmann, adresse» eller «levert av Bokbuzz AS, org.nr. …, adresse». */
