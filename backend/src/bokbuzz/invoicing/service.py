@@ -202,10 +202,10 @@ def _write_lines(conn: Conn, company_id: UUID, invoice_id: UUID, lines: list[dic
             raise ValidationFailed(f"Linje {i}: beløpet blir 0", code="zero_line")
         conn.execute(
             "insert into bokbuzz.invoice_lines (invoice_id, company_id, line_no, product_id, description,"
-            " quantity_milli, unit, unit_price_ore, vat_code, account, net_ore)"
-            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            " quantity_milli, unit, unit_price_ore, vat_code, account, net_ore, project_id)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             [invoice_id, company_id, i, ln.get("product_id"), ln["description"], ln["quantity_milli"],
-             ln.get("unit") or "stk", ln["unit_price_ore"], vat_code, account, net])
+             ln.get("unit") or "stk", ln["unit_price_ore"], vat_code, account, net, ln.get("project_id")])
 
 
 def create_draft(conn: Conn, *, company_id: UUID, actor: UUID, data: dict) -> dict:
@@ -269,6 +269,9 @@ def delete_draft(conn: Conn, *, company_id: UUID, actor: UUID, invoice_id: UUID)
     if inv["status"] != "draft":
         raise Conflict("Bare utkast kan slettes. Utstedte fakturaer krediteres.", code="invoice_locked")
     conn.execute("update bokbuzz.invoices set status = 'deleted' where id = %s", [invoice_id])
+    # Timer som var lagt på utkastet blir ufakturerte igjen.
+    conn.execute("update bokbuzz.time_entries set invoice_id = null where company_id = %s and invoice_id = %s",
+                 [company_id, invoice_id])
     audit.record(conn, company_id=company_id, actor=actor, event_type="invoice.draft_deleted",
                  entity_type="invoice", entity_id=invoice_id)
 
@@ -299,7 +302,7 @@ def _voucher_draft(inv: dict, lines: list[dict], customer: dict, gross: int) -> 
     label = "Kreditnota" if inv["kind"] == "credit_note" else "Faktura"
     number = f" {inv['number']}" if inv.get("number") else ""
     out = [DraftLine(account=ln["account"], amount_ore=-ln["net_ore"], vat_code=ln["vat_code"],
-                     description=ln["description"][:300]) for ln in lines]
+                     description=ln["description"][:300], project_id=ln.get("project_id")) for ln in lines]
     out.append(DraftLine(account=RECEIVABLES, amount_ore=gross, description=f"{customer['name']}"[:300]))
     return VoucherDraft(voucher_date=inv["issue_date"], description=f"{label}{number} {customer['name']}"[:500],
                         lines=out)
@@ -496,10 +499,10 @@ def credit(conn: Conn, *, company_id: UUID, actor: UUID, invoice_id: UUID, reaso
     for ln in _lines(conn, invoice_id):
         conn.execute(
             "insert into bokbuzz.invoice_lines (invoice_id, company_id, line_no, product_id, description,"
-            " quantity_milli, unit, unit_price_ore, vat_code, account, net_ore)"
-            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            " quantity_milli, unit, unit_price_ore, vat_code, account, net_ore, project_id)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             [row["id"], company_id, ln["line_no"], ln["product_id"], ln["description"], -ln["quantity_milli"],
-             ln["unit"], ln["unit_price_ore"], ln["vat_code"], ln["account"], -ln["net_ore"]])
+             ln["unit"], ln["unit_price_ore"], ln["vat_code"], ln["account"], -ln["net_ore"], ln["project_id"]])
     s = summary(conn, company_id, row["id"])
     _issue_locked(conn, company_id=company_id, actor=actor, inv=row, s=s)
     return summary(conn, company_id, row["id"])

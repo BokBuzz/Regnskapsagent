@@ -48,6 +48,8 @@ export default function InvoiceEditPage() {
   const [theirRef, setTheirRef] = useState("");
   const [ourRef, setOurRef] = useState("");
   const [note, setNote] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const projectList = useLoad(() => api.projects(cid), [api, cid]);
   const [lines, setLines] = useState<FormLine[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +67,7 @@ export default function InvoiceEditPage() {
       setTheirRef(inv.their_reference ?? "");
       setOurRef(inv.our_reference ?? "");
       setNote(inv.note ?? "");
+      setProjectId(existing.lines.find((l) => l.project_id)?.project_id ?? "");
       setLines(existing.lines.map((l) => ({
         key: nextKey++, productId: l.product_id ?? null, description: l.description, qty: formatQuantity(l.quantity_milli),
         unit: l.unit, price: oreToInput(l.unit_price_ore), vatCode: l.vat_code,
@@ -134,7 +137,7 @@ export default function InvoiceEditPage() {
       their_reference: theirRef.trim() || null, our_reference: ourRef.trim() || null, note: note.trim() || null,
       lines: priced.map(({ line, q, p }) => ({
         product_id: line.productId, description: line.description.trim(), quantity_milli: q!, unit: line.unit,
-        unit_price_ore: p!, vat_code: vatRegistered ? line.vatCode : null,
+        unit_price_ore: p!, vat_code: vatRegistered ? line.vatCode : null, project_id: projectId || null,
       })),
     };
     setBusy(true);
@@ -215,6 +218,17 @@ export default function InvoiceEditPage() {
           <label htmlFor="ourref">Vår referanse</label>
           <input id="ourref" value={ourRef} maxLength={100} onChange={(e) => setOurRef(e.target.value)} />
         </div>
+        {((projectList.data ?? []).some((p) => p.status === "active") || projectId) && (
+          <div>
+            <label htmlFor="project">Prosjekt</label>
+            <select id="project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+              <option value="">Ingen prosjekt</option>
+              {(projectList.data ?? []).filter((p) => p.status === "active" || p.id === projectId).map((p) => (
+                <option key={p.id} value={p.id}>{p.number} {p.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
       </section>
 
       <section className="card stack">

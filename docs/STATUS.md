@@ -133,6 +133,22 @@ før merge.
 **Migrasjon 0009** må kjøres i Supabase før merge. E-post med invitasjonen sendes ikke ennå: eieren kopierer lenken.
 Pris er ikke satt.
 
+## Runde 11 (30.11.2026): fase 6 (første del), prosjekter, timer og EHF
+
+| Område | Hva | Testet |
+|---|---|---|
+| Prosjekter | Prosjekt med nummer, kunde og timepris. Prosjekt kan settes per linje på bilag og på faktura, følger med ved korrigering og reversering. Prosjektrapporten viser inntekter, kostnader og resultat fra hovedboken for valgt periode | 4 tester |
+| Timer | Timeføring per prosjekt (dato, timer, beskrivelse, fakturerbar). Timer som er fakturert kan ikke endres eller slettes | 2 tester |
+| Fakturer timer | Lager et fakturautkast fra ufakturerte timer (gruppert på beskrivelse, enhet «time», 25 % MVA når selskapet er MVA-registrert). Kunden kontrollerer og utsteder selv. Slettes utkastet, frigis timene | 2 tester |
+| EHF-fil | Utstedte fakturaer og kreditnotaer kan lastes ned som EHF (PEPPOL BIS Billing 3.0). Krever kundens org.nr. Sending via aksesspunkt kommer senere (eiers valg 30.11) | 3 tester |
+| Frontend | Prosjektliste, prosjektside med resultat, timeføring og «Fakturer timer», prosjektvalg på forslag og faktura, «Last ned EHF» | vitest (30), `tsc`, bygg, klikket gjennom i nettleser |
+
+**Migrasjon 0010** må kjøres i Supabase før merge.
+**VERIFISER:** EHF-filene er ikke kjørt gjennom den offisielle EHF/PEPPOL-validatoren ennå (nedlasting var sperret
+herfra). Det må gjøres før første ekte sending.
+Kjente begrensninger: timer på en kreditert faktura forblir knyttet til den og kan ikke faktureres på nytt
+automatisk. Lager kommer i en senere del av fase 6.
+
 ## Gjenstår (neste runder)
 
 - **Fase 0 (eier):** rotere lekket legitimasjon, deaktivere n8n-webhooken, regnskapsfører starter

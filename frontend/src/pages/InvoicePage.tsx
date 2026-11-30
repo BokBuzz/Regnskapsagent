@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, BookCheck, Banknote, Pencil, Printer, Send, Undo2 } from "lucide-react";
+import { ArrowLeft, BookCheck, Banknote, FileCode2, Pencil, Printer, Send, Undo2 } from "lucide-react";
 import { DateField } from "../components/DateField";
 import { useToast } from "../components/Toast";
 import { Amount, ErrorBox, Loading, Notice } from "../components/ui";
@@ -33,6 +33,21 @@ export default function InvoicePage() {
   const isCredit = inv.kind === "credit_note";
   const blocking = s.warnings.filter((w) => w.blocking);
   const open = ["unpaid", "overdue", "partly_paid"].includes(s.status);
+
+  async function downloadEhf() {
+    setError(null);
+    try {
+      const blob = await api.invoiceEhf(cid, iid);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `ehf-${isCredit ? "kreditnota" : "faktura"}-${inv.number}.xml`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
 
   async function run(fn: () => Promise<InvoiceSummary>, done: string) {
     setBusy(true);
@@ -94,6 +109,7 @@ export default function InvoicePage() {
         ) : (
           <div className="links">
             <button className="ghost" onClick={() => window.print()}><Printer size={16} /> Skriv ut / lagre PDF</button>
+            <button className="ghost" onClick={() => void downloadEhf()}><FileCode2 size={16} /> Last ned EHF</button>
             {open && <button className="ghost" onClick={() => openPanel("pay")}><Banknote size={16} /> Registrer innbetaling</button>}
             {!isCredit && !s.credit_note && <button className="ghost" onClick={() => openPanel("credit")}><Undo2 size={16} /> Krediter</button>}
             {inv.voucher_id && <Link className="button ghost" to={`/c/${cid}/bilag/${inv.voucher_id}`}><BookCheck size={16} /> Se bilaget</Link>}

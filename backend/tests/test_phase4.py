@@ -125,7 +125,7 @@ def test_correct_reverses_and_reopens(client, app_db, worker_db, storage, compan
     p = client.get(base(company, new), headers=auth(user)).json()
     assert p["status"] == "pending" and p["draft"]["lines"][0] == {
         "account": "7000", "amount_ore": 50000, "vat_code": "1", "vat_amount_ore": 12500,
-        "description": p["draft"]["lines"][0]["description"]}
+        "description": p["draft"]["lines"][0]["description"], "project_id": None}
     # Kan ikke korrigeres to ganger, og reverseringen kan ikke korrigeres.
     again = client.post(f"/companies/{company}/vouchers/{v['id']}/correct",
                         json={"reason": "Igjen", "confirm": True}, headers=auth(user))

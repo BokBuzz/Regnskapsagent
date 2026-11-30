@@ -36,6 +36,7 @@ export interface DraftLine {
   vat_code?: string | null;
   vat_amount_ore?: number | null;
   description?: string | null;
+  project_id?: string | null;
 }
 
 export interface VoucherDraft {
@@ -112,6 +113,62 @@ export interface VatReturn {
   result: "to_pay" | "refund" | "zero";
   checks: { code: string; severity: "error" | "warning" | "info"; message: string }[];
   submission_available: boolean;
+}
+
+export interface Project {
+  id: string;
+  number: number;
+  name: string;
+  customer_id: string | null;
+  customer_name?: string | null;
+  hourly_rate_ore: number | null;
+  status: "active" | "closed";
+  minutes_total?: number;
+  minutes_unbilled?: number;
+  result_ore?: number;
+}
+
+export interface ProjectInput {
+  name: string;
+  customer_id: string | null;
+  hourly_rate_ore: number | null;
+  status?: "active" | "closed";
+}
+
+export interface ProjectReport {
+  project: Project;
+  from: string;
+  to: string;
+  income: { account: string; name: string; amount_ore: number }[];
+  costs: { account: string; name: string; amount_ore: number }[];
+  income_ore: number;
+  cost_ore: number;
+  result_ore: number;
+  minutes: { total: number; billable: number; unbilled: number };
+}
+
+export interface TimeEntry {
+  id: string;
+  project_id: string;
+  project_name: string;
+  project_number: number;
+  user_id: string;
+  user_email: string | null;
+  work_date: string;
+  minutes: number;
+  description: string | null;
+  billable: boolean;
+  invoice_id: string | null;
+  invoice_status: string | null;
+  invoice_number: number | null;
+}
+
+export interface TimeInput {
+  project_id: string;
+  work_date: string;
+  minutes: number;
+  description: string | null;
+  billable: boolean;
 }
 
 export type Role = "owner" | "accountant" | "uploader" | "reader" | "auditor" | "support";
@@ -434,6 +491,7 @@ export interface InvoiceLineInput {
   unit_price_ore: number;
   vat_code: string | null;
   account?: string | null;
+  project_id?: string | null;
 }
 
 export interface InvoiceInput {
@@ -672,6 +730,19 @@ export class Api {
       corrected_draft: corrected ?? null,
       remember_rule: rememberRule,
     });
+  projects = (cid: string) => this.request<Project[]>("GET", `/companies/${cid}/projects`);
+  createProject = (cid: string, p: ProjectInput) => this.request<Project>("POST", `/companies/${cid}/projects`, p);
+  updateProject = (cid: string, id: string, p: ProjectInput) =>
+    this.request<Project>("PUT", `/companies/${cid}/projects/${id}`, p);
+  projectReport = (cid: string, id: string, from: string, to: string) =>
+    this.request<ProjectReport>("GET", `/companies/${cid}/projects/${id}/report?from=${from}&to=${to}`);
+  invoiceHours = (cid: string, id: string) =>
+    this.request<InvoiceSummary>("POST", `/companies/${cid}/projects/${id}/invoice-hours`, {});
+  timeEntries = (cid: string, projectId?: string) =>
+    this.request<TimeEntry[]>("GET", `/companies/${cid}/time-entries${projectId ? `?project_id=${projectId}` : ""}`);
+  addTime = (cid: string, t: TimeInput) => this.request<TimeEntry>("POST", `/companies/${cid}/time-entries`, t);
+  deleteTime = (cid: string, id: string) => this.request<void>("DELETE", `/companies/${cid}/time-entries/${id}`);
+  invoiceEhf = (cid: string, id: string) => this.download(`/companies/${cid}/invoices/${id}/ehf`);
   members = (cid: string) => this.request<Member[]>("GET", `/companies/${cid}/members`);
   updateMember = (cid: string, uid: string, role: Role, accessExpiresAt?: string | null) =>
     this.request<Member>("PATCH", `/companies/${cid}/members/${uid}`, { role, access_expires_at: accessExpiresAt ?? null });
