@@ -1,5 +1,5 @@
 import { Link, Navigate, NavLink, Outlet, useLocation, useParams } from "react-router-dom";
-import { BookCheck, Boxes, Camera, FolderKanban, FileText, Inbox, Landmark, LayoutDashboard, LogOut, PieChart, Receipt, Users, Wallet } from "lucide-react";
+import { BookCheck, Boxes, CalendarCheck, Camera, FolderKanban, FileText, Inbox, Landmark, LayoutDashboard, LogOut, PieChart, Receipt, Users, Wallet } from "lucide-react";
 import { LogoMark } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { useLoad } from "../lib/useLoad";
@@ -17,7 +17,7 @@ export default function CompanyLayout() {
     [api, cid, company, uploader, pathname.includes("/innboks")]);
   const count = pending?.length ?? 0;
   // «Regnskap» i bunnmenyen samler saldobalanse, bank, bokførte bilag, MVA og lønn.
-  const inBooks = /\/(rapport|bilag|mva|lonn|bank|inngaende-balanse|saft|regler|team|prosjekter|lager)(\/|$)/.test(pathname);
+  const inBooks = /\/(rapport|bilag|mva|lonn|bank|inngaende-balanse|saft|regler|team|prosjekter|lager|arsoppgjor)(\/|$)/.test(pathname);
 
   // Opplasteren ser bare opplastingen, ikke regnskapet.
   if (uploader && !pathname.endsWith("/opplasting")) return <Navigate to={`/c/${cid}/opplasting`} replace />;
@@ -56,6 +56,7 @@ export default function CompanyLayout() {
         <NavLink to="rapport" className="nav"><PieChart size={18} /> Saldobalanse</NavLink>
         <NavLink to="mva" className="nav"><Receipt size={18} /> MVA-melding</NavLink>
         <NavLink to="lonn" className="nav"><Wallet size={18} /> Lønn</NavLink>
+        <NavLink to="arsoppgjor" className="nav"><CalendarCheck size={18} /> Årsoppgjør</NavLink>
         {(company?.role === "owner" || company?.role === "accountant") && (
           <NavLink to="team" className="nav"><Users size={18} /> Team</NavLink>
         )}

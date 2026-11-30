@@ -91,7 +91,7 @@ def compute(conn: Conn, company_id: UUID, on: date) -> dict:
 
     income = -_sum(year, 3000, 3999)
     costs = _sum(year, 4000, 7999)
-    result = -_sum(year, 3000, 8999)
+    result = -_sum(year, 3000, 8799)  # uten resultatdisponering (8800–8999)
     rate = TAX_ESTIMATE_BP.get(company["org_form"], 2200)
     tax_estimate = max(0, result) * rate // 10000 + _owed(total, "2500")
 
@@ -108,7 +108,7 @@ def compute(conn: Conn, company_id: UUID, on: date) -> dict:
     rows = conn.execute(
         "select extract(month from v.voucher_date)::int as m,"
         " coalesce(sum(l.amount_ore) filter (where l.account_number between '3000' and '3999'), 0)::bigint as inc,"
-        " coalesce(sum(l.amount_ore) filter (where l.account_number between '4000' and '8999'), 0)::bigint as cost"
+        " coalesce(sum(l.amount_ore) filter (where l.account_number between '4000' and '8799'), 0)::bigint as cost"
         " from bokbuzz.voucher_lines l join bokbuzz.vouchers v on v.id = l.voucher_id"
         " where l.company_id = %s and v.voucher_date between %s and %s group by 1",
         [company_id, date(on.year, 1, 1), on],

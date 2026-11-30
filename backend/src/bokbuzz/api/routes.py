@@ -32,6 +32,7 @@ from ..team import service as team
 from ..team import subscription
 from ..vat import return_draft as vat_return
 from ..vat.submission import NotConfigured
+from ..yearend import service as yearend
 from .deps import CompanyDep, PrincipalDep, ServicesDep
 
 router = APIRouter()
@@ -1085,3 +1086,90 @@ def post_stock_movement(body: StockMovementBody, ctx: CompanyDep, services: Serv
 def post_inventory_change(body: InventoryChangeBody, ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
         return inventory.post_change(conn, ctx.company_id, ctx.user_id, body.as_of, body.content_hash, body.confirm)
+
+
+# ---------------------------------------------------------------------------
+# Årsoppgjør
+# ---------------------------------------------------------------------------
+class AssetBody(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    account: str = Field(pattern=r"^1[0-2][0-9]{2}$")
+    acquired_date: date
+    cost_ore: int = Field(gt=0, le=10**11)
+    residual_ore: int = Field(default=0, ge=0, le=10**11)
+    lifetime_months: int = Field(ge=12, le=600)
+    tax_group: Literal["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"] | None = None
+    note: str | None = Field(default=None, max_length=300)
+
+
+class AssetUpdateBody(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    residual_ore: int = Field(default=0, ge=0, le=10**11)
+    lifetime_months: int = Field(ge=12, le=600)
+    tax_group: Literal["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"] | None = None
+    note: str | None = Field(default=None, max_length=300)
+    disposed_date: date | None = None
+
+
+class HashConfirmBody(BaseModel):
+    content_hash: str
+    confirm: bool = False
+
+
+class YearCloseBody(BaseModel):
+    content_hash: str | None = None
+    tax_ore: int | None = Field(default=None, ge=0, le=10**12)
+    confirm: bool = False
+
+
+@router.get("/companies/{company_id}/fixed-assets")
+def list_fixed_assets(ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return yearend.list_assets(conn, ctx.company_id, ctx.user_id)
+
+
+@router.post("/companies/{company_id}/fixed-assets", status_code=201)
+def create_fixed_asset(body: AssetBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return yearend.create_asset(conn, company_id=ctx.company_id, actor=ctx.user_id, data=body.model_dump())
+
+
+@router.put("/companies/{company_id}/fixed-assets/{asset_id}")
+def update_fixed_asset(asset_id: UUID, body: AssetUpdateBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return yearend.update_asset(conn, company_id=ctx.company_id, actor=ctx.user_id, asset_id=asset_id,
+                                    data=body.model_dump())
+
+
+@router.get("/companies/{company_id}/year-end/{year}")
+def get_year_end(year: int, ctx: CompanyDep, services: ServicesDep, tax_ore: int | None = None) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return yearend.status(conn, ctx.company_id, ctx.user_id, year, tax_ore)
+
+
+@router.post("/companies/{company_id}/year-end/{year}/depreciation", status_code=201)
+def post_depreciation(year: int, body: HashConfirmBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return yearend.post_depreciation(conn, ctx.company_id, ctx.user_id, year, body.content_hash, body.confirm)
+
+
+@router.post("/companies/{company_id}/year-end/{year}/close", status_code=201)
+def close_year(year: int, body: YearCloseBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return yearend.close_year(conn, ctx.company_id, ctx.user_id, year, body.tax_ore, body.content_hash,
+                                  body.confirm)
+
+
+@router.get("/companies/{company_id}/year-end/{year}/specification")
+def year_specification(year: int, ctx: CompanyDep, services: ServicesDep, format: str = "json"):
+    with services.db.tx(ctx.user_id) as conn:
+        rows = yearend.specification(conn, ctx.company_id, ctx.user_id, year)
+    if format != "csv":
+        return rows
+    lines = ["Konto;Navn;Grupperingskode;Beløp"]
+    for r in rows:
+        amount = f"{r['amount_ore'] / 100:.2f}".replace(".", ",")
+        lines.append(f"{r['account']};{r['name']};{r['grouping_code'] or ''};{amount}")
+    name = f"naeringsspesifikasjon-grunnlag-{year}.csv"
+    return Response("\ufeff" + "\n".join(lines) + "\n", media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
