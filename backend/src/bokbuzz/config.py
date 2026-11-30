@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     local_storage_dir: str = "./var/documents"
     gcs_bucket: str | None = None
     max_upload_bytes: int = 15 * 1024 * 1024
+    # Virusskanning med ClamAV (clamd). I Cloud Run kjører clamd som sidecar i arbeideren: localhost:3310.
+    clamd_host: str | None = None
+    clamd_port: int = 3310
+    clamd_timeout_seconds: float = 60.0
 
     # KI. Modellnavn ligger i konfigurasjon, slik at bytte ikke krever kodeendring.
     # VERIFISER eksakte modell-ID-er i Vertex AI før produksjon.

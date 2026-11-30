@@ -236,11 +236,20 @@ resource "google_cloud_run_v2_service" "worker" {
       max_instance_count = 1
     }
     containers {
-      image   = var.image
-      command = ["python", "-m", "bokbuzz.worker"]
+      name       = "worker"
+      image      = var.image
+      command    = ["python", "-m", "bokbuzz.worker"]
+      depends_on = var.clamav_enabled ? ["clamav"] : []
       resources {
         limits   = { cpu = "1", memory = "512Mi" }
         cpu_idle = false # jobbløkken må få CPU også uten forespørsler
+      }
+      dynamic "env" {
+        for_each = var.clamav_enabled ? [1] : []
+        content {
+          name  = "BOKBUZZ_CLAMD_HOST"
+          value = "localhost"
+        }
       }
       env {
         name  = "BOKBUZZ_ENVIRONMENT"
@@ -285,6 +294,27 @@ resource "google_cloud_run_v2_service" "worker" {
             secret  = google_secret_manager_secret.worker_database_url.secret_id
             version = "latest"
           }
+        }
+      }
+    }
+    # Virusskanning: ClamAV (clamd og freshclam) som sidecar. Arbeideren når den på localhost:3310.
+    # Signaturene lastes ved oppstart (et par minutter) og oppdateres av freshclam.
+    dynamic "containers" {
+      for_each = var.clamav_enabled ? [1] : []
+      content {
+        name  = "clamav"
+        image = var.clamav_image
+        resources {
+          limits   = { cpu = "1", memory = "3Gi" }
+          cpu_idle = false
+        }
+        startup_probe {
+          tcp_socket {
+            port = 3310
+          }
+          initial_delay_seconds = 30
+          period_seconds        = 10
+          failure_threshold     = 40
         }
       }
     }

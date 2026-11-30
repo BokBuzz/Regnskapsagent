@@ -110,7 +110,8 @@ export default function UploadPage() {
           <h2 style={{ padding: "16px 18px 0" }}>Sendt til regnskapsfører</h2>
           <div className="list" style={{ padding: "0 18px" }}>
             {sent.data!.slice(0, 10).map((d) => {
-              const [label, tone] = DOC_STATUS[d.status] ?? ["Mottatt", "neutral"];
+              const [label, tone]: [string, Tone] = d.scan_status === "infected" ? ["Stoppet: mulig virus", "danger"]
+                : DOC_STATUS[d.status] ?? ["Mottatt", "neutral"];
               return (
                 <div key={d.id} className="item">
                   <span className="grow" style={{ minWidth: 0 }}>

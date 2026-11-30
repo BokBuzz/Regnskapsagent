@@ -8,7 +8,7 @@ from uuid import UUID
 
 from .. import audit, jobs
 from ..db import Conn
-from ..errors import NotFound, ValidationFailed
+from ..errors import Conflict, NotFound, ValidationFailed
 from ..ledger.service import require_role
 from .filetypes import ALLOWED, sniff_mime
 from .storage import DocumentStorage
@@ -41,7 +41,7 @@ def upload_document(
     if mime not in ALLOWED:
         raise ValidationFailed("Filtypen støttes ikke (JPEG, PNG, WEBP, HEIC eller PDF)",
                                code="unsupported_type")
-    # TODO(fase 1): virusskanning og isolert parsing før filen sendes videre.
+    # Virusskanning skjer i arbeideren før KI leser filen (scanning.py).
 
     sha = hashlib.sha256(data).hexdigest()
     existing = _find_by_hash(conn, company_id, sha)
@@ -83,6 +83,9 @@ def get_document(conn: Conn, company_id: UUID, document_id: UUID) -> dict:
 
 def read_content(conn: Conn, storage: DocumentStorage, company_id: UUID, document_id: UUID) -> tuple[bytes, str]:
     doc = get_document(conn, company_id, document_id)
+    if doc["scan_status"] == "infected":
+        raise Conflict("Filen er satt i karantene fordi virusskanningen fant skadelig innhold",
+                       code="quarantined")
     data = storage.get(doc["storage_key"])
     if hashlib.sha256(data).hexdigest() != doc["sha256"]:
         raise RuntimeError(f"Integritetsfeil: dokument {document_id} stemmer ikke med lagret hash")

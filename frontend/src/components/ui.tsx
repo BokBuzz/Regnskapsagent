@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, ShieldAlert, XCircle } from "lucide-react";
 import { formatOre } from "../lib/money";
 
 export function ErrorBox({ error }: { error: string | null }) {
@@ -12,9 +12,9 @@ export function ErrorBox({ error }: { error: string | null }) {
   );
 }
 
-const NOTICE_ICON = { info: Info, warn: AlertTriangle, ok: CheckCircle2 };
+const NOTICE_ICON = { info: Info, warn: AlertTriangle, ok: CheckCircle2, error: ShieldAlert };
 
-export function Notice({ kind = "info", children }: { kind?: "info" | "warn" | "ok"; children: ReactNode }) {
+export function Notice({ kind = "info", children }: { kind?: "info" | "warn" | "ok" | "error"; children: ReactNode }) {
   const Icon = NOTICE_ICON[kind];
   return (
     <div className={`alert ${kind}`}>

@@ -13,6 +13,7 @@ from . import jobs
 from .bank.service import reconcile_job
 from .config import get_settings
 from .db import Database
+from .documents.scanning import build_scanner
 from .proposals.service import extract_document_job
 from .wiring import build_router, build_storage
 
@@ -48,7 +49,9 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO)
     settings = get_settings()
     db = Database(settings.database_url, settings.db_worker_role, max_size=2)
-    handlers = {"extract_document": extract_document_job(build_storage(settings), build_router(settings)),
+    scanner = build_scanner(settings.clamd_host, settings.clamd_port, settings.clamd_timeout_seconds,
+                            settings.environment)
+    handlers = {"extract_document": extract_document_job(build_storage(settings), build_router(settings), scanner),
                 "bank_reconcile": reconcile_job()}
     stopping = False
 

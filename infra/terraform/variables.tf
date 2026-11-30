@@ -69,3 +69,15 @@ variable "api_max_instances" {
   type    = number
   default = 3
 }
+
+variable "clamav_enabled" {
+  description = "Virusskanning av bilag med ClamAV som sidecar i arbeideren. Koster omtrent én ekstra vCPU og 3 GiB minne som alltid kjører."
+  type        = bool
+  default     = false
+}
+
+variable "clamav_image" {
+  description = "ClamAV-bildet (offisielt fra Cisco Talos). Lås til en versjon du har kontrollert."
+  type        = string
+  default     = "docker.io/clamav/clamav:1.4"
+}

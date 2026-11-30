@@ -34,6 +34,7 @@ from ..team import service as team
 from ..team import subscription
 from ..vat import return_draft as vat_return
 from ..vat.submission import NotConfigured
+from ..yearend import naering
 from ..yearend import service as yearend
 from .deps import CompanyDep, PrincipalDep, ServicesDep
 
@@ -140,6 +141,23 @@ def list_accounts(ctx: CompanyDep, services: ServicesDep) -> list[dict]:
     with services.db.tx(ctx.user_id) as conn:
         return conn.execute("select * from bokbuzz.accounts where company_id = %s order by number",
                             [ctx.company_id]).fetchall()
+
+
+class GroupingCodeBody(BaseModel):
+    grouping_code: str | None = Field(default=None, pattern=r"^[0-9]{4}$")
+
+
+@router.patch("/companies/{company_id}/accounts/{number}")
+def set_account_grouping_code(number: str, body: GroupingCodeBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    """Grupperingskode for næringsspesifikasjonen. Uten kode settes forslaget fra kontonummeret."""
+    with services.db.tx(ctx.user_id) as conn:
+        return naering.set_account_code(conn, ctx.company_id, ctx.user_id, number, body.grouping_code)
+
+
+@router.get("/grouping-codes")
+def grouping_codes(principal: PrincipalDep, services: ServicesDep) -> list[dict]:
+    with services.db.tx(principal.user_id) as conn:
+        return naering.codes(conn)
 
 
 @router.get("/companies/{company_id}/periods")
@@ -1318,13 +1336,24 @@ def close_year(year: int, body: YearCloseBody, ctx: CompanyDep, services: Servic
 @router.get("/companies/{company_id}/year-end/{year}/specification")
 def year_specification(year: int, ctx: CompanyDep, services: ServicesDep, format: str = "json"):
     with services.db.tx(ctx.user_id) as conn:
-        rows = yearend.specification(conn, ctx.company_id, ctx.user_id, year)
-    if format != "csv":
-        return rows
-    lines = ["Konto;Navn;Grupperingskode;Beløp"]
-    for r in rows:
-        amount = f"{r['amount_ore'] / 100:.2f}".replace(".", ",")
-        lines.append(f"{r['account']};{r['name']};{r['grouping_code'] or ''};{amount}")
+        if format != "csv":
+            return yearend.specification(conn, ctx.company_id, ctx.user_id, year)
+        spec = naering.specification(conn, ctx.company_id, ctx.user_id, year)
+    lines = ["Del;Post;Postnavn;Beløp post;Konto;Kontonavn;Beløp konto (debet +)"]
+    for p in spec["posts"]:
+        for a in p["accounts"]:
+            lines.append(";".join([p["heading"], p["code"], p["name"], _csv_kr(p["amount_ore"]), a["account"],
+                                   a["name"], _csv_kr(a["amount_ore"])]))
     name = f"naeringsspesifikasjon-grunnlag-{year}.csv"
     return Response("\ufeff" + "\n".join(lines) + "\n", media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def _csv_kr(ore: int) -> str:
+    return f"{ore / 100:.2f}".replace(".", ",")
+
+
+@router.get("/companies/{company_id}/year-end/{year}/naeringsspesifikasjon")
+def year_naeringsspesifikasjon(year: int, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return naering.specification(conn, ctx.company_id, ctx.user_id, year)
