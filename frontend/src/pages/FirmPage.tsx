@@ -279,7 +279,8 @@ function InviteStaff({ fid, onDone }: { fid: string; onDone: () => void }) {
       {created && link && (
         <div className="stack-sm">
           <Notice kind="ok">
-            Send lenken til {created.email}. Den kan brukes én gang fram til {formatDate(created.expires_at)}, og vises bare nå.
+            {created.email_sent ? <>Invitasjonen er sendt på e-post til {created.email}. </> : <>Send lenken til {created.email}. </>}
+            Den kan brukes én gang fram til {formatDate(created.expires_at)}, og vises bare nå.
           </Notice>
           <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
             <input readOnly value={link} aria-label="Invitasjonslenke" className="mono" style={{ flex: 1, minWidth: 0 }}

@@ -6,6 +6,8 @@ import uuid
 
 from conftest import auth, fake_jpeg
 
+from bokbuzz.terms import VERSION as TERMS
+
 
 def test_requires_login(client):
     assert client.get("/companies").status_code == 401
@@ -18,7 +20,8 @@ def test_requires_mfa(client, user):
 
 
 def test_create_company_makes_owner_with_chart_and_periods(client, user):
-    r = client.post("/companies", json={"orgnr": "923 609 016", "name": "Ola Taxi"}, headers=auth(user))
+    r = client.post("/companies", json={"orgnr": "923 609 016", "name": "Ola Taxi", "accepted_terms": TERMS},
+                    headers=auth(user))
     assert r.status_code == 201, r.text
     cid = r.json()["id"]
     accounts = client.get(f"/companies/{cid}/accounts", headers=auth(user)).json()
@@ -29,7 +32,7 @@ def test_create_company_makes_owner_with_chart_and_periods(client, user):
 
 
 def test_invalid_orgnr_is_rejected(client, user):
-    r = client.post("/companies", json={"orgnr": "123456789", "name": "x"}, headers=auth(user))
+    r = client.post("/companies", json={"orgnr": "123456789", "name": "x", "accepted_terms": TERMS}, headers=auth(user))
     assert r.status_code == 422
 
 

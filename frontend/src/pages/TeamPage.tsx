@@ -224,7 +224,10 @@ function InviteForm({ cid, roles, onDone }: { cid: string; roles: Exclude<Role, 
       {created && link && (
         <div className="stack-sm">
           <Notice kind="ok">
-            Send lenken til {created.email}. Den kan brukes én gang, av den som logger inn med denne e-postadressen,
+            {created.email_sent
+              ? <>Invitasjonen er sendt på e-post til {created.email}. Du kan også kopiere lenken under. </>
+              : <>Send lenken til {created.email}. </>}
+            Den kan brukes én gang, av den som logger inn med denne e-postadressen,
             fram til {formatDate(created.expires_at)}. Lenken vises bare nå.
           </Notice>
           <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
