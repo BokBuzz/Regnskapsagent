@@ -193,6 +193,11 @@ resource "google_cloud_run_v2_service" "api" {
         value = jsonencode(var.cors_origins)
       }
       env {
+        # Brukes i lenker i e-post (invitasjoner)
+        name  = "BOKBUZZ_APP_URL"
+        value = "https://${var.app_domain}"
+      }
+      env {
         name  = "BOKBUZZ_STORAGE_BACKEND"
         value = "gcs"
       }
@@ -333,6 +338,77 @@ resource "google_cloud_run_v2_service" "worker" {
 }
 
 # ---------------------------------------------------------------------------
+# Nettappen (statiske filer bak nginx). Offentlig; innlogging skjer i appen.
+# ---------------------------------------------------------------------------
+resource "google_service_account" "web" {
+  account_id   = "bokbuzz-web"
+  display_name = "Bokbuzz nettapp (Cloud Run)"
+}
+
+resource "google_cloud_run_v2_service" "web" {
+  name                = "bokbuzz-web"
+  location            = var.region
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = true
+
+  template {
+    service_account = google_service_account.web.email
+    scaling {
+      min_instance_count = 0
+      max_instance_count = 2
+    }
+    containers {
+      image = var.image
+      resources {
+        limits = { cpu = "1", memory = "256Mi" }
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [template[0].containers[0].image, client, client_version]
+  }
+
+  depends_on = [google_project_service.enabled]
+}
+
+resource "google_cloud_run_v2_service_iam_member" "web_public" {
+  name     = google_cloud_run_v2_service.web.name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
+
+# ---------------------------------------------------------------------------
+# Egne domener (app.bokbuzz.no, api.bokbuzz.no, bokbuzz.no). Google lager og fornyer
+# SSL-sertifikatene selv når DNS-postene peker riktig. Domenet må først være bekreftet
+# i Google Search Console av den samme Google-kontoen som kjører terraform apply.
+# ---------------------------------------------------------------------------
+locals {
+  domain_mappings = var.custom_domains_enabled ? merge(
+    {
+      (var.app_domain) = google_cloud_run_v2_service.web.name
+      (var.api_domain) = google_cloud_run_v2_service.api.name
+    },
+    { for d in var.redirect_domains : d => google_cloud_run_v2_service.web.name },
+  ) : {}
+}
+
+resource "google_cloud_run_domain_mapping" "custom" {
+  for_each = local.domain_mappings
+  name     = each.key
+  location = var.region
+
+  metadata {
+    namespace = var.project_id
+  }
+
+  spec {
+    route_name = each.value
+  }
+}
+
+# ---------------------------------------------------------------------------
 # Deploy fra GitHub Actions uten nøkler (Workload Identity Federation),
 # begrenset til main-grenen i Bokbuzz-repoet.
 # ---------------------------------------------------------------------------
@@ -375,6 +451,19 @@ resource "google_cloud_run_v2_service_iam_member" "deployer_api" {
   location = var.region
   role     = "roles/run.developer"
   member   = google_service_account.deployer.member
+}
+
+resource "google_cloud_run_v2_service_iam_member" "deployer_web" {
+  name     = google_cloud_run_v2_service.web.name
+  location = var.region
+  role     = "roles/run.developer"
+  member   = google_service_account.deployer.member
+}
+
+resource "google_service_account_iam_member" "deployer_acts_as_web" {
+  service_account_id = google_service_account.web.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = google_service_account.deployer.member
 }
 
 resource "google_cloud_run_v2_service_iam_member" "deployer_worker" {

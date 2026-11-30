@@ -20,3 +20,16 @@ output "deployer_service_account" {
 output "documents_bucket" {
   value = google_storage_bucket.documents.name
 }
+
+output "web_url" {
+  value = google_cloud_run_v2_service.web.uri
+}
+
+output "dns_records" {
+  description = "DNS-postene som skal legges inn hos domene.no. Tom liste betyr at Google ikke har laget dem ennå; kjør terraform refresh om et minutt."
+  value = {
+    for d, m in google_cloud_run_domain_mapping.custom : d => [
+      for r in try(m.status[0].resource_records, []) : "${r.type}  ${r.name == "" ? "@" : r.name}  ${r.rrdata}"
+    ]
+  }
+}
