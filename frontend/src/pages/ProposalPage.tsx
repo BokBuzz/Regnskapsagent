@@ -57,6 +57,8 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
   const [reason, setReason] = useState("");
   const [rejected, setRejected] = useState(false);
   const [remember, setRemember] = useState(false);
+  const projects = useLoad(() => api.projects(cid), [api, cid]);
+  const activeProjects = (projects.data ?? []).filter((p) => p.status === "active");
 
   // Klikk 1: gjennomgangen registreres når kunden åpner bilaget.
   useEffect(() => {
@@ -228,6 +230,17 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
                   </select>
                 </div>
               </div>
+              {(activeProjects.length > 0 || l.projectId) && (
+                <div className="stack-sm">
+                  <label htmlFor={`proj${i}`}>Prosjekt</label>
+                  <select id={`proj${i}`} value={l.projectId ?? ""} onChange={(e) => setLine(i, { projectId: e.target.value || null })}>
+                    <option value="">Ingen prosjekt</option>
+                    {(projects.data ?? []).filter((p) => p.status === "active" || p.id === l.projectId).map((p) => (
+                      <option key={p.id} value={p.id}>{p.number} {p.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="spread">
                 <span className="badge">MVA <Amount ore={lineVat(l, rates)} /></span>
                 {form.lines.length > 1 && (

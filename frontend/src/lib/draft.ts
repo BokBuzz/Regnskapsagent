@@ -11,6 +11,8 @@ export interface FormLine {
   vatCode: string;
   /** MVA-beløpet fra kvitteringen; nullstilles når brukeren endrer beløp eller kode. */
   vatOre: number | null;
+  /** Prosjekt linjen føres på, eller null. */
+  projectId?: string | null;
 }
 
 export interface VoucherForm {
@@ -62,6 +64,7 @@ export function formFromDraft(draft: VoucherDraft | null): VoucherForm {
       netOre: l.amount_ore,
       vatCode: l.vat_code ?? "0",
       vatOre: l.vat_amount_ore ?? null,
+      projectId: l.project_id ?? null,
     })),
   };
 }
@@ -94,6 +97,7 @@ export function draftFromForm(form: VoucherForm, rates: Record<string, number>):
     vat_code: l.vatCode === "0" ? null : l.vatCode,
     vat_amount_ore: l.vatCode === "0" ? null : l.vatOre,
     description: l.description.trim() || null,
+    ...(l.projectId ? { project_id: l.projectId } : {}),
   }));
   lines.push({ account: form.paymentAccount, amount_ore: -formTotal(form, rates), description: "Betaling" });
   return { voucher_date: form.date, description: form.description.trim(), lines };
