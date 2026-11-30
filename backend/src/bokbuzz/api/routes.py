@@ -22,6 +22,7 @@ from ..ledger.models import VoucherDraft
 from ..ledger.money import oslo_today
 from ..payroll import calc as payroll_calc
 from ..payroll import service as payroll
+from ..proposals import vendor_rules
 from ..proposals.validation import valid_orgnr
 from ..review import service as review
 from ..vat import return_draft as vat_return
@@ -218,6 +219,7 @@ class ApproveBody(BaseModel):
     review_token: str = Field(min_length=10)
     confirm: Literal[True]
     corrected_draft: VoucherDraft | None = None
+    remember_rule: bool = False
 
 
 @router.post("/companies/{company_id}/proposals/{proposal_id}/approve")
@@ -226,8 +228,52 @@ def approve(proposal_id: UUID, body: ApproveBody, ctx: CompanyDep, services: Ser
     with services.db.tx(ctx.user_id) as conn:
         voucher = review.approve(conn, company_id=ctx.company_id, proposal_id=proposal_id,
                                  actor=ctx.user_id, review_token=body.review_token, confirm=body.confirm,
-                                 corrected_draft=body.corrected_draft)
+                                 corrected_draft=body.corrected_draft, remember_rule=body.remember_rule)
     return voucher.model_dump(mode="json")
+
+
+class BulkReviewBody(BaseModel):
+    proposal_ids: list[UUID] = Field(min_length=1, max_length=review.BULK_MAX)
+
+
+@router.post("/companies/{company_id}/proposals/bulk-review")
+def bulk_review(body: BulkReviewBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    """Massegodkjenning steg 1: åpne de valgte og vis oppsummeringen."""
+    with services.db.tx(ctx.user_id) as conn:
+        return review.bulk_review(conn, company_id=ctx.company_id, actor=ctx.user_id,
+                                  proposal_ids=body.proposal_ids,
+                                  ttl_seconds=services.settings.review_token_ttl_seconds)
+
+
+class BulkItem(BaseModel):
+    proposal_id: UUID
+    review_token: str = Field(min_length=10)
+
+
+class BulkApproveBody(BaseModel):
+    items: list[BulkItem] = Field(min_length=1, max_length=review.BULK_MAX)
+    confirm: Literal[True]
+
+
+@router.post("/companies/{company_id}/proposals/bulk-approve")
+def bulk_approve(body: BulkApproveBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    """Massegodkjenning steg 2: bekreft. Hvert bilag bokføres for seg."""
+    with services.db.tx(ctx.user_id) as conn:
+        return review.bulk_approve(conn, company_id=ctx.company_id, actor=ctx.user_id,
+                                   items=[i.model_dump() for i in body.items], confirm=body.confirm)
+
+
+@router.get("/companies/{company_id}/vendor-rules")
+def list_vendor_rules(ctx: CompanyDep, services: ServicesDep) -> list[dict]:
+    with services.db.tx(ctx.user_id) as conn:
+        return vendor_rules.list_rules(conn, ctx.company_id, ctx.user_id)
+
+
+@router.delete("/companies/{company_id}/vendor-rules/{rule_id}", status_code=204)
+def delete_vendor_rule(rule_id: UUID, ctx: CompanyDep, services: ServicesDep) -> Response:
+    with services.db.tx(ctx.user_id) as conn:
+        vendor_rules.delete(conn, ctx.company_id, ctx.user_id, rule_id)
+    return Response(status_code=204)
 
 
 class RejectBody(BaseModel):
@@ -273,6 +319,15 @@ def reverse(voucher_id: UUID, body: ReverseBody, ctx: CompanyDep, services: Serv
                                         voucher_id=voucher_id, reason=body.reason,
                                         voucher_date=body.voucher_date or oslo_today())
     return posted.model_dump(mode="json")
+
+
+@router.post("/companies/{company_id}/vouchers/{voucher_id}/correct", status_code=201)
+def correct(voucher_id: UUID, body: ReverseBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    """Korriger: reverserer bilaget og lager et nytt forslag med samme innhold, klart til å rettes."""
+    with services.db.tx(ctx.user_id) as conn:
+        return review.correct_voucher(conn, company_id=ctx.company_id, actor=ctx.user_id, voucher_id=voucher_id,
+                                      reason=body.reason, reversal_date=body.voucher_date or oslo_today(),
+                                      confirm=body.confirm)
 
 
 @router.get("/companies/{company_id}/reports/trial-balance")

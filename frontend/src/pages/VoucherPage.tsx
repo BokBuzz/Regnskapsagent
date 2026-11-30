@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, Lock, ShieldCheck, Undo2 } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Lock, PencilLine, ShieldCheck, Undo2 } from "lucide-react";
 import { Amount, ErrorBox, Loading, Notice } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/money";
@@ -11,7 +11,8 @@ export default function VoucherPage() {
   const { api } = useAuth();
   const voucher = useLoad(() => api.voucher(cid, vid), [api, cid, vid]);
   const accounts = useLoad(() => api.accounts(cid), [api, cid]);
-  const [reversing, setReversing] = useState(false);
+  const navigate = useNavigate();
+  const [mode, setMode] = useState<"none" | "reverse" | "correct">("none");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -25,6 +26,11 @@ export default function VoucherPage() {
   async function reverse() {
     setError(null);
     try {
+      if (mode === "correct") {
+        const r = await api.correctVoucher(cid, vid, reason);
+        navigate(`/c/${cid}/innboks/${r.proposal_id}`);
+        return;
+      }
       const r = await api.reverse(cid, vid, reason);
       setDone(`Reversert med bilag ${r.series}${r.number}/${r.year}.`);
     } catch (e) {
@@ -71,16 +77,31 @@ export default function VoucherPage() {
       </section>
       {done ? (
         <Notice kind="ok">{done}</Notice>
-      ) : v.reverses_voucher_id ? null : !reversing ? (
-        <button className="block" onClick={() => setReversing(true)}><Undo2 size={18} /> Reverser bilaget</button>
+      ) : v.reverses_voucher_id ? null : mode === "none" ? (
+        <div className="stack-sm">
+          {v.document_id && (
+            <button className="primary block" onClick={() => setMode("correct")}>
+              <PencilLine size={18} /> Korriger
+            </button>
+          )}
+          <button className="block" onClick={() => setMode("reverse")}><Undo2 size={18} /> Reverser bilaget</button>
+        </div>
       ) : (
         <div className="card stack">
-          <label htmlFor="reason">Begrunnelse for reversering</label>
+          {mode === "correct" && (
+            <p className="muted small" style={{ margin: 0 }}>
+              Bilaget reverseres, og du får et nytt forslag med samme innhold og samme kvittering. Rett det som er
+              feil, og godkjenn på nytt. Begge bilagene blir stående i regnskapet, slik loven krever.
+            </p>
+          )}
+          <label htmlFor="reason">{mode === "correct" ? "Hva er feil?" : "Begrunnelse for reversering"}</label>
           <input id="reason" value={reason} onChange={(e) => setReason(e.target.value)} />
           <ErrorBox error={error} />
-          <button className="danger solid block" disabled={reason.trim().length < 3} onClick={() => void reverse()}>
-            Bekreft reversering
+          <button className={mode === "correct" ? "primary block" : "danger solid block"}
+            disabled={reason.trim().length < 3} onClick={() => void reverse()}>
+            {mode === "correct" ? "Reverser og rett" : "Bekreft reversering"}
           </button>
+          <button className="ghost block" onClick={() => { setMode("none"); setError(null); }}>Avbryt</button>
         </div>
       )}
     </div>

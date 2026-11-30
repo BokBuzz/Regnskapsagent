@@ -114,6 +114,40 @@ export interface VatReturn {
   submission_available: boolean;
 }
 
+export interface BulkItem {
+  proposal_id: string;
+  review_token: string;
+  label: string;
+  voucher_date: string;
+  description: string;
+  total_ore: number;
+  lines: { account: string; name: string; amount_ore: number; vat_code: string | null; is_vat: boolean }[];
+}
+
+export interface BulkSummary {
+  items: BulkItem[];
+  excluded: { proposal_id: string; label?: string; reason: string }[];
+  total_ore: number;
+  by_account: { account: string; name: string; amount_ore: number }[];
+}
+
+export interface BulkResult {
+  approved: number;
+  results: { proposal_id: string; ok: boolean; voucher?: string; voucher_id?: string; message?: string }[];
+}
+
+export interface VendorRule {
+  id: string;
+  supplier_key: string;
+  supplier_name: string;
+  supplier_orgnr: string | null;
+  account: string;
+  account_name: string;
+  vat_code: string | null;
+  times_used: number;
+  created_at: string;
+}
+
 export interface Proposal {
   id: string;
   document_id: string | null;
@@ -591,12 +625,23 @@ export class Api {
   proposal = (cid: string, pid: string) => this.request<Proposal>("GET", `/companies/${cid}/proposals/${pid}`);
   openReview = (cid: string, pid: string) =>
     this.request<{ review_token: string; expires_at: string }>("POST", `/companies/${cid}/proposals/${pid}/review`);
-  approve = (cid: string, pid: string, reviewToken: string, corrected?: VoucherDraft) =>
+  approve = (cid: string, pid: string, reviewToken: string, corrected?: VoucherDraft, rememberRule = false) =>
     this.request<Voucher>("POST", `/companies/${cid}/proposals/${pid}/approve`, {
       review_token: reviewToken,
       confirm: true,
       corrected_draft: corrected ?? null,
+      remember_rule: rememberRule,
     });
+  bulkReview = (cid: string, proposalIds: string[]) =>
+    this.request<BulkSummary>("POST", `/companies/${cid}/proposals/bulk-review`, { proposal_ids: proposalIds });
+  bulkApprove = (cid: string, items: { proposal_id: string; review_token: string }[]) =>
+    this.request<BulkResult>("POST", `/companies/${cid}/proposals/bulk-approve`, { items, confirm: true });
+  vendorRules = (cid: string) => this.request<VendorRule[]>("GET", `/companies/${cid}/vendor-rules`);
+  deleteVendorRule = (cid: string, id: string) =>
+    this.request<void>("DELETE", `/companies/${cid}/vendor-rules/${id}`);
+  correctVoucher = (cid: string, vid: string, reason: string) =>
+    this.request<{ reversal: Voucher; proposal_id: string }>("POST", `/companies/${cid}/vouchers/${vid}/correct`,
+      { reason, confirm: true });
   reject = (cid: string, pid: string, reason: string) =>
     this.request<Proposal>("POST", `/companies/${cid}/proposals/${pid}/reject`, { reason });
 

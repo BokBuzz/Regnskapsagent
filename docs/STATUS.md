@@ -109,6 +109,18 @@ står som inngående saldo og ikke som transaksjon. Tidligere års resultat legg
 
 Ingen databasemigrasjon i denne runden.
 
+## Runde 9 (30.11.2026): fase 4, raskere kontroll
+
+| Område | Hva | Testet |
+|---|---|---|
+| Massegodkjenning | «Velg flere» i innboksen. Steg 1 åpner gjennomgang for hvert valgte forslag og viser oppsummering (sum, sum per konto, hvert bilag med kontoer). Steg 2 krever avkrysning og bokfører hvert bilag med sitt eget token, i hver sin savepoint, så ett som feiler ikke stopper de andre. Forslag med merknader, feil eller uten kontering tas ikke med og må kontrolleres enkeltvis. Maks 50 per gang | 4 tester |
+| Leverandørregler | «Husk for neste gang» ved godkjenning lager en regel (org.nr, ellers normalisert navn → konto og MVA-kode). Neste bilag fra leverandøren får regelens konto; MVA-koden brukes bare når MVA-beløpet passer satsen, ellers merknad. Forklaringen sier at regelen er brukt. Egen side med liste og sletting, lenket fra Regnskap | 2 tester |
+| Korriger | På et bokført bilag med kvittering: reverserer bilaget og lager et nytt forslag med samme innhold og samme dokument, klart til å rettes og godkjennes med to klikk. Begge bilagene blir stående | 1 test |
+| Frontend | Valg og oppsummering i innboksen, Husk-avkrysning, Korriger-knapp, regel-side | vitest (25), `tsc`, bygg, klikket gjennom i nettleser |
+
+**Migrasjon 0008** (`vendor_rules` og insert-rett på `proposals` for appen, brukt av Korriger) må kjøres i Supabase
+før merge.
+
 ## Gjenstår (neste runder)
 
 - **Fase 0 (eier):** rotere lekket legitimasjon, deaktivere n8n-webhooken, regnskapsfører starter

@@ -20,6 +20,7 @@ from ..errors import DomainError, NotFound
 from ..ledger.models import DraftLine, VoucherDraft, content_hash
 from ..ledger.money import oslo_today
 from ..ledger.service import expand_lines, rules_version
+from . import vendor_rules
 from .prompt import PROMPT_VERSION, SYSTEM, build_prompt
 from .schema import Extraction, response_schema
 from .validation import Finding, validate
@@ -170,7 +171,10 @@ def generate_proposal(
                 usage_all[model.name] = {**usage, "cost_micro_usd": router.cost(model.name, usage)}
 
     draft: VoucherDraft | None = None
+    rule = None
     if ex is not None and not errors:
+        ex, rule, notes = vendor_rules.apply(conn, company_id, ex, ex.document_date or today)
+        warnings = [*warnings, *(Finding("vendor_rule_vat", n) for n in notes)]
         draft = build_draft(ex, company["org_form"])
         try:
             expand_lines(conn, company_id, draft)
@@ -180,6 +184,9 @@ def generate_proposal(
 
     status = "pending" if draft is not None else "needs_manual"
     explanation = explain(ex, accounts, {v["code"]: v["description"] for v in vat_list}) if ex else None
+    if rule is not None and explanation:
+        explanation = (f"Du har en regel for {rule['supplier_name']}: konto {rule['account']}"
+                       f"{' og MVA-kode ' + rule['vat_code'] if rule['vat_code'] else ''}. " + explanation)[:1000]
     row = conn.execute(
         "insert into bokbuzz.proposals (company_id, document_id, status, model, prompt_version, rules_version,"
         " input_hash, extraction, draft, draft_hash, validation_errors, warnings, escalated, usage, explanation)"
@@ -206,7 +213,7 @@ def generate_proposal(
                  entity_type="proposal", entity_id=row["id"],
                  payload={"document_id": str(document_id), "status": status, "model": model.name,
                           "prompt_version": PROMPT_VERSION, "rules_version": rv, "input_hash": input_hash,
-                          "escalated": escalated})
+                          "escalated": escalated, "vendor_rule": str(rule["id"]) if rule else None})
     return row
 
 
