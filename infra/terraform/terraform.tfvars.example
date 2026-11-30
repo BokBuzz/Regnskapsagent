@@ -4,3 +4,4 @@ documents_bucket_name = "bokbuzz-prod-bilag"
 # region              = "europe-west4"
 # lock_documents_retention = false   # true KAN IKKE ANGRES
 # clamav_enabled = false             # true: virusskanning (ClamAV), se docs/OPPSETT.md
+# cors_origins = ["https://app.bokbuzz.no", "capacitor://localhost", "https://localhost"]

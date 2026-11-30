@@ -97,6 +97,9 @@ export default function LoginPage() {
         <p className="muted small row" style={{ gap: 8 }}>
           <ShieldCheck size={16} /> Data lagres i EU. Tofaktor-innlogging er påkrevd.
         </p>
+        <p className="muted small legal-links">
+          <a href="/personvern">Personvern</a> · <a href="/vilkar">Vilkår</a> · <a href="/databehandleravtale">Databehandleravtale</a>
+        </p>
       </main>
     </>
   );

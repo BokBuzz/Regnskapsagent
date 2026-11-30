@@ -223,6 +223,20 @@ og varslingsfrist må fylles ut eller vurderes). Teksten står i `frontend/src/p
 **VERIFISER med regnskapsfører:** foreslått post per konto (særlig 3600, 6790, 6860, 7090 og 7350), fortegn for 2080,
 og at beløpene stemmer med skattemeldingen før kunden sender den. Bokbuzz sender ikke næringsspesifikasjonen.
 
+## Runde 17 (30.11.2026): fase 9, appen klar for butikkene
+
+| Område | Hva | Testet |
+|---|---|---|
+| Opplaster-app | Appen åpner rett på «Nytt bilag» og kameraet (kan slås av). Etter hvert bilag: «Ta bilde av neste». Kunden ser «Siste bilag» med status (mottatt, leses, til kontroll, bokført). Store bilder krympes til 2400 px før sending | Klikket gjennom på iPhone-størrelse |
+| Uten nett | Bilag som ikke kommer fram lagres på telefonen (IndexedDB) og sendes når nettet er tilbake, hvert 30. sekund eller med «Prøv nå». Utløpt innlogging beholder bilaget. Bare én sending om gangen | 5 tester + klikket gjennom |
+| Min konto | Ny side med personvern, vilkår, databehandleravtale, logg ut og «Slett kontoen» (krav i App Store og Google Play). Tilgangen fjernes med en gang, regnskapet blir hos virksomheten (5 års oppbevaring) | 2 tester |
+| Personvern | Offentlig side `/personvern` (trengs i butikkene) | Klikket gjennom |
+| iOS og Android | Capacitor 8: `frontend/ios` og `frontend/android`, ekte kamera, ikon og oppstartsbilde, ingen sikkerhetskopi av appdata på Android, norske kameratekster på iOS | Android-bygg i GitHub Actions |
+| Drift | API godtar appens adresser (CORS `capacitor://localhost` og `https://localhost`) | Terraform fmt |
+
+**Migrasjon 0016** må kjøres i Supabase før merge. Innloggingen slettes av Bokbuzz med
+`python -m bokbuzz.admin process-deletions` (se OPPSETT). Sjekkliste for innsending: `docs/APPBUTIKK.md`.
+
 ## Gjenstår (neste runder)
 
 - **Fase 0 (eier):** rotere lekket legitimasjon, deaktivere n8n-webhooken, regnskapsfører starter

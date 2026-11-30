@@ -817,7 +817,9 @@ export class Api {
   }
 
   vatCodes = (on?: string) => this.request<VatCode[]>("GET", `/vat-codes${on ? `?on=${on}` : ""}`);
-  me = () => this.request<{ user_id: string; mfa: boolean }>("GET", "/me");
+  me = () => this.request<{ user_id: string; mfa: boolean; email: string | null }>("GET", "/me");
+  deleteAccount = (email: string) =>
+    this.request<{ deleted: boolean }>("POST", "/me/delete-account", { confirm: true, email });
   companies = () => this.request<Company[]>("GET", "/companies");
   lookup = (orgnr: string) => this.request<Entity>("GET", `/lookup/orgnr/${encodeURIComponent(orgnr)}`);
   createCompany = (c: NewCompany) => this.request<Company>("POST", "/companies", c);

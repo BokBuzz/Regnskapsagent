@@ -159,6 +159,19 @@ og miljøvariabelen `BOKBUZZ_CLAMD_HOST=localhost`. Første oppstart tar et par 
 Uten skanning får nye bilag status «ikke skannet». Infiserte bilag blir liggende i bøtta (oppbevaringslåsen),
 men kan ikke leses av KI eller lastes ned.
 
+## Mobilappen (iOS og Android)
+
+Appen er nettappen pakket med Capacitor. Fremgangsmåten for bygg og innsending står i `docs/APPBUTIKK.md`.
+API-et må godta appens adresser. Det er standard i Terraform (`cors_origins`), så kjør `terraform apply` én gang.
+
+## Sletting av kontoer
+
+Når en bruker sletter kontoen i appen, mister hen tilgangen med en gang. Selve innloggingen i Supabase Auth
+slettes av Bokbuzz. Kjør dette minst én gang i uka (Apple og Google krever at sletting faktisk skjer):
+
+    BOKBUZZ_MIGRATION_DATABASE_URL='postgresql://postgres:<pw>@<host>:5432/postgres' \
+      python -m bokbuzz.admin process-deletions
+
 ## Regnskapskontor
 
 Et nytt regnskapskontor opprettes av Bokbuzz:
