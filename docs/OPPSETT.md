@@ -164,6 +164,10 @@ men kan ikke leses av KI eller lastes ned.
 Appen er nettappen pakket med Capacitor. Fremgangsmåten for bygg og innsending står i `docs/APPBUTIKK.md`.
 API-et må godta appens adresser. Det er standard i Terraform (`cors_origins`), så kjør `terraform apply` én gang.
 
+## Domene (app.bokbuzz.no og api.bokbuzz.no)
+
+Se `docs/PUBLISERING.md`: bekreft domenet hos Google, `terraform apply`, DNS-poster hos domene.no.
+
 ## Sletting av kontoer
 
 Når en bruker sletter kontoen i appen, mister hen tilgangen med en gang. Selve innloggingen i Supabase Auth

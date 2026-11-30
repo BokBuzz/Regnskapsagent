@@ -85,5 +85,29 @@ variable "clamav_image" {
 variable "cors_origins" {
   description = "Adresser som får kalle API-et fra nettleseren: nettsiden og mobilappene."
   type        = list(string)
-  default     = ["capacitor://localhost", "https://localhost"]
+  default     = ["https://app.bokbuzz.no", "capacitor://localhost", "https://localhost"]
+}
+
+variable "custom_domains_enabled" {
+  description = "Koble egne domener til Cloud Run. Krever at domenet er bekreftet i Google Search Console (se docs/PUBLISERING.md)."
+  type        = bool
+  default     = true
+}
+
+variable "app_domain" {
+  description = "Domenet for nettappen."
+  type        = string
+  default     = "app.bokbuzz.no"
+}
+
+variable "api_domain" {
+  description = "Domenet for API-et. Mobilappen bruker dette."
+  type        = string
+  default     = "api.bokbuzz.no"
+}
+
+variable "redirect_domains" {
+  description = "Domener som sendes videre til nettappen (f.eks. bokbuzz.no og www.bokbuzz.no)."
+  type        = list(string)
+  default     = ["bokbuzz.no", "www.bokbuzz.no"]
 }

@@ -26,6 +26,7 @@ jobs:
     environment: production
     env:
       IMAGE: ${{ vars.GCP_ARTIFACT_REPO }}/backend:${{ github.sha }}
+      WEB_IMAGE: ${{ vars.GCP_ARTIFACT_REPO }}/web:${{ github.sha }}
       REGION: ${{ vars.GCP_REGION }}
     steps:
       - uses: actions/checkout@v4
@@ -61,3 +62,29 @@ jobs:
         run: |
           url=$(gcloud run services describe bokbuzz-api --region "$REGION" --format 'value(status.url)')
           curl -fsS "$url/health"
+
+      # Nettappen (app.bokbuzz.no). Hoppes over til Terraform har laget tjenesten bokbuzz-web.
+      - name: Finnes nettapp-tjenesten?
+        id: web
+        run: |
+          if gcloud run services describe bokbuzz-web --region "$REGION" --format 'value(name)' >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::bokbuzz-web finnes ikke ennå. Kjør terraform apply (docs/PUBLISERING.md)."
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bygg og rull ut nettappen
+        if: steps.web.outputs.exists == 'true'
+        env:
+          VITE_API_URL: ${{ vars.APP_API_URL || 'https://api.bokbuzz.no' }}
+          VITE_SUPABASE_URL: ${{ vars.APP_SUPABASE_URL || 'https://ihmjkupqpgixmnguixds.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.APP_SUPABASE_ANON_KEY }}
+        run: |
+          docker build -t "$WEB_IMAGE" \
+            --build-arg VITE_API_URL --build-arg VITE_SUPABASE_URL --build-arg VITE_SUPABASE_ANON_KEY frontend
+          docker push "$WEB_IMAGE"
+          gcloud run deploy bokbuzz-web --image "$WEB_IMAGE" --region "$REGION" --quiet
+          url=$(gcloud run services describe bokbuzz-web --region "$REGION" --format 'value(status.url)')
+          curl -fsS "$url/healthz"
+          curl -fsS -o /dev/null "$url/personvern"
