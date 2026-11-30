@@ -147,7 +147,21 @@ Pris er ikke satt.
 **VERIFISER:** EHF-filene er ikke kjørt gjennom den offisielle EHF/PEPPOL-validatoren ennå (nedlasting var sperret
 herfra). Det må gjøres før første ekte sending.
 Kjente begrensninger: timer på en kreditert faktura forblir knyttet til den og kan ikke faktureres på nytt
-automatisk. Lager kommer i en senere del av fase 6.
+automatisk. Lager kom i runde 12.
+
+## Runde 12 (30.11.2026): fase 6 (andre del), lager
+
+| Område | Hva | Testet |
+|---|---|---|
+| Lagerførte varer | En vare kan merkes som lagerført, med innkjøpspris. Nye kontoer 1460 Varelager og 4090 Beholdningsendring for alle selskaper | 1 test |
+| Lagerbevegelser | Varemottak (antall og innkjøpspris), varetelling (talt antall; bevegelsen blir differansen) og justering (med begrunnelse). Utstedt faktura trekker fra lageret, kreditnota legger tilbake. Bevegelser endres aldri; feil rettes med ny bevegelse. Negativt antall varsles | 2 tester |
+| Lagerverdi | Antall × vektet snittpris fra varemottak (ellers varens innkjøpspris), per valgfri dato | 1 test |
+| Beholdningsendring | Periodisk metode: innkjøp føres som varekjøp som før. Forskjellen mellom lagerverdi og saldo på 1460 bokføres mot 4090 med to klikk (se beløp, bekreft). Flere føringer samme dag er mulig; dobbeltklikk gir ikke dobbel føring | 1 test |
+| Frontend | Lagerside (verdi, antall, bevegelser, varemottak, telling, justering, bokføring), «Lagerført vare» og innkjøpspris i vareskjemaet | `tsc`, vitest (30), bygg, klikket gjennom i nettleser |
+
+**Migrasjon 0011** må kjøres i Supabase før merge.
+**VERIFISER med regnskapsfører:** kontovalg 1460/4090 og vektet snitt som vurderingsprinsipp (laveste verdis prinsipp
+for ukurante varer håndteres ikke automatisk).
 
 ## Gjenstår (neste runder)
 

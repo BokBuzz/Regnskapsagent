@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { BookCheck, FolderKanban, CheckCircle2, FileCode2, Landmark, Scale, PieChart, Receipt, TrendingDown, TrendingUp, Users, Wallet, Wand2 } from "lucide-react";
+import { BookCheck, Boxes, FolderKanban, CheckCircle2, FileCode2, Landmark, Scale, PieChart, Receipt, TrendingDown, TrendingUp, Users, Wallet, Wand2 } from "lucide-react";
 import { DataTable } from "../components/DataTable";
 import { Amount, EmptyState, ErrorBox, Loading, PageHead, StatusBadge, YearSelect } from "../components/ui";
 import { useAuth } from "../lib/auth";
@@ -39,6 +39,7 @@ export default function ReportPage() {
         <Link className="button" to={`/c/${cid}/saft`}><FileCode2 size={16} /> SAF-T</Link>
         <Link className="button" to={`/c/${cid}/regler`}><Wand2 size={16} /> Leverandørregler</Link>
         <Link className="button" to={`/c/${cid}/prosjekter`}><FolderKanban size={16} /> Prosjekter</Link>
+        <Link className="button" to={`/c/${cid}/lager`}><Boxes size={16} /> Lager</Link>
         <Link className="button" to={`/c/${cid}/team`}><Users size={16} /> Team og abonnement</Link>
       </nav>
       <ErrorBox error={error} />
