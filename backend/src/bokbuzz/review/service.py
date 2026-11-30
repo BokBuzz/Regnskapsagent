@@ -243,7 +243,7 @@ def draft_from_voucher(v: PostedVoucher) -> VoucherDraft:
     vat_for = {ln.vat_base_line_no: ln.amount_ore for ln in v.lines if ln.vat_base_line_no}
     lines = [DraftLine(account=ln.account, amount_ore=ln.amount_ore, vat_code=ln.vat_code,
                        vat_amount_ore=vat_for.get(ln.line_no) if ln.vat_code else None,
-                       description=ln.description)
+                       description=ln.description, project_id=ln.project_id)
              for ln in v.lines if ln.vat_base_line_no is None]
     return VoucherDraft(voucher_date=v.voucher_date, description=v.description, lines=lines)
 

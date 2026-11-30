@@ -26,6 +26,7 @@ class DraftLine(BaseModel):
     vat_code: str | None = None
     vat_amount_ore: int | None = None
     description: str | None = Field(default=None, max_length=300)
+    project_id: UUID | None = None
 
     @field_validator("amount_ore")
     @classmethod
@@ -64,6 +65,7 @@ class PostingLine(BaseModel):
     vat_code: str | None = None
     vat_base_line_no: int | None = None
     description: str | None = None
+    project_id: UUID | None = None
 
 
 class PostedVoucher(BaseModel):
@@ -80,8 +82,17 @@ class PostedVoucher(BaseModel):
     created: bool = True  # False når idempotensnøkkelen ga et eksisterende bilag
 
 
+def _without_empty_project(data):
+    """project_id kom til i fase 6. Uten prosjekt utelates feltet, så hasher fra før er uendret."""
+    if isinstance(data, dict):
+        return {k: _without_empty_project(v) for k, v in data.items() if not (k == "project_id" and v is None)}
+    if isinstance(data, list):
+        return [_without_empty_project(v) for v in data]
+    return data
+
+
 def content_hash(obj: BaseModel) -> str:
     """Stabil hash av innholdet brukeren godkjente."""
-    data = obj.model_dump(mode="json")
+    data = _without_empty_project(obj.model_dump(mode="json"))
     blob = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(blob.encode()).hexdigest()

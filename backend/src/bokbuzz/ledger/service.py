@@ -96,7 +96,7 @@ def expand_lines(conn: Conn, company_id: UUID, draft: VoucherDraft) -> list[Post
     for src in draft.lines:
         base_no = len(out) + 1
         out.append(PostingLine(line_no=base_no, account=src.account, amount_ore=src.amount_ore,
-                               vat_code=src.vat_code, description=src.description))
+                               vat_code=src.vat_code, description=src.description, project_id=src.project_id))
         if src.vat_code is None:
             if src.vat_amount_ore:
                 raise ValidationFailed("MVA-beløp uten MVA-kode", code="vat_without_code")
@@ -240,9 +240,9 @@ def post_voucher(
     with conn.cursor() as cur:
         cur.executemany(
             "insert into bokbuzz.voucher_lines (voucher_id, company_id, line_no, account_number, amount_ore,"
-            " vat_code, vat_base_line_no, description) values (%s, %s, %s, %s, %s, %s, %s, %s)",
+            " vat_code, vat_base_line_no, description, project_id) values (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
             [(voucher_id, company_id, ln.line_no, ln.account, ln.amount_ore, ln.vat_code,
-              ln.vat_base_line_no, ln.description) for ln in lines],
+              ln.vat_base_line_no, ln.description, ln.project_id) for ln in lines],
         )
     conn.execute("update bokbuzz.approvals set used_at = now() where id = %s", [approval_id])
     audit.record(
@@ -303,7 +303,7 @@ def _reversal_lines(
     lines = [
         PostingLine(line_no=r["line_no"], account=r["account_number"], amount_ore=-r["amount_ore"],
                     vat_code=r["vat_code"], vat_base_line_no=r["vat_base_line_no"],
-                    description=r["description"])
+                    description=r["description"], project_id=r["project_id"])
         for r in src
     ]
     _check_lines(conn, company_id, req.voucher_date, lines)
@@ -369,7 +369,7 @@ def load_voucher(conn: Conn, company_id: UUID, voucher_id: UUID) -> PostedVouche
         reverses_voucher_id=v["reverses_voucher_id"],
         lines=[PostingLine(line_no=r["line_no"], account=r["account_number"], amount_ore=r["amount_ore"],
                            vat_code=r["vat_code"], vat_base_line_no=r["vat_base_line_no"],
-                           description=r["description"]) for r in lines],
+                           description=r["description"], project_id=r["project_id"]) for r in lines],
     )
 
 

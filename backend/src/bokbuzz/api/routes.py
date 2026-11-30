@@ -16,12 +16,14 @@ from ..bank import service as bank
 from ..compliance import opening_balance, saft, vat_settlement
 from ..documents import service as documents
 from ..errors import NotFound, ValidationFailed
+from ..invoicing import ehf
 from ..invoicing import service as invoicing
 from ..ledger import service as ledger
 from ..ledger.models import VoucherDraft
 from ..ledger.money import oslo_today
 from ..payroll import calc as payroll_calc
 from ..payroll import service as payroll
+from ..projects import service as projects
 from ..proposals import vendor_rules
 from ..proposals.validation import valid_orgnr
 from ..review import service as review
@@ -729,6 +731,7 @@ class InvoiceLineBody(BaseModel):
     unit_price_ore: int = Field(ge=0, le=10**10)
     vat_code: str | None = None
     account: str | None = Field(default=None, pattern=r"^3[0-9]{3}$")
+    project_id: UUID | None = None
 
 
 class InvoiceBody(BaseModel):
@@ -941,3 +944,99 @@ def accept_invitation(body: TokenBody, principal: PrincipalDep, services: Servic
 def get_subscription(ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
         return subscription.get(conn, ctx.company_id, ctx.user_id, payments_available=False)
+
+
+# ---------------------------------------------------------------------------
+# Prosjekter og timer
+# ---------------------------------------------------------------------------
+class ProjectBody(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    customer_id: UUID | None = None
+    hourly_rate_ore: int | None = Field(default=None, ge=0, le=100_000_000)
+    status: Literal["active", "closed"] = "active"
+
+
+@router.get("/companies/{company_id}/projects")
+def list_projects(ctx: CompanyDep, services: ServicesDep) -> list[dict]:
+    with services.db.tx(ctx.user_id) as conn:
+        return projects.list_projects(conn, ctx.company_id, ctx.user_id)
+
+
+@router.post("/companies/{company_id}/projects", status_code=201)
+def create_project(body: ProjectBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return projects.create_project(conn, company_id=ctx.company_id, actor=ctx.user_id, data=body.model_dump())
+
+
+@router.put("/companies/{company_id}/projects/{project_id}")
+def update_project(project_id: UUID, body: ProjectBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return projects.update_project(conn, company_id=ctx.company_id, actor=ctx.user_id, project_id=project_id,
+                                       data=body.model_dump())
+
+
+@router.get("/companies/{company_id}/projects/{project_id}/report")
+def project_report(project_id: UUID, ctx: CompanyDep, services: ServicesDep,
+                   date_from: Annotated[date, Query(alias="from")],
+                   date_to: Annotated[date, Query(alias="to")]) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return projects.report(conn, ctx.company_id, ctx.user_id, project_id, date_from, date_to)
+
+
+class InvoiceHoursBody(BaseModel):
+    up_to: date | None = None
+
+
+@router.post("/companies/{company_id}/projects/{project_id}/invoice-hours", status_code=201)
+def invoice_hours(project_id: UUID, body: InvoiceHoursBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    """«Fakturer timer»: lager et fakturautkast som brukeren kontrollerer og utsteder selv."""
+    with services.db.tx(ctx.user_id) as conn:
+        return projects.invoice_hours(conn, company_id=ctx.company_id, actor=ctx.user_id, project_id=project_id,
+                                      up_to=body.up_to)
+
+
+class TimeBody(BaseModel):
+    project_id: UUID
+    work_date: date
+    minutes: int = Field(ge=1, le=1440)
+    description: str | None = Field(default=None, max_length=300)
+    billable: bool = True
+
+
+@router.get("/companies/{company_id}/time-entries")
+def list_time(ctx: CompanyDep, services: ServicesDep, project_id: UUID | None = None,
+              date_from: Annotated[date | None, Query(alias="from")] = None,
+              date_to: Annotated[date | None, Query(alias="to")] = None) -> list[dict]:
+    with services.db.tx(ctx.user_id) as conn:
+        return projects.list_time(conn, ctx.company_id, ctx.user_id, project_id, date_from, date_to)
+
+
+@router.post("/companies/{company_id}/time-entries", status_code=201)
+def add_time(body: TimeBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return projects.add_time(conn, company_id=ctx.company_id, actor=ctx.user_id, data=body.model_dump())
+
+
+@router.put("/companies/{company_id}/time-entries/{entry_id}")
+def update_time(entry_id: UUID, body: TimeBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return projects.update_time(conn, company_id=ctx.company_id, actor=ctx.user_id, entry_id=entry_id,
+                                    data=body.model_dump())
+
+
+@router.delete("/companies/{company_id}/time-entries/{entry_id}", status_code=204)
+def delete_time(entry_id: UUID, ctx: CompanyDep, services: ServicesDep) -> Response:
+    with services.db.tx(ctx.user_id) as conn:
+        projects.delete_time(conn, company_id=ctx.company_id, actor=ctx.user_id, entry_id=entry_id)
+    return Response(status_code=204)
+
+
+@router.get("/companies/{company_id}/invoices/{invoice_id}/ehf")
+def invoice_ehf(invoice_id: UUID, ctx: CompanyDep, services: ServicesDep) -> Response:
+    """EHF-fil (PEPPOL BIS Billing 3.0) for en utstedt faktura eller kreditnota."""
+    with services.db.tx(ctx.user_id) as conn:
+        name, xml = ehf.export(conn, ctx.company_id, ctx.user_id, invoice_id)
+        audit.record(conn, company_id=ctx.company_id, actor=ctx.user_id, event_type="invoice.ehf_exported",
+                     entity_type="invoice", entity_id=invoice_id, payload={"file": name})
+    return Response(xml, media_type="application/xml",
+                    headers={"content-disposition": f'attachment; filename="{name}"'})
