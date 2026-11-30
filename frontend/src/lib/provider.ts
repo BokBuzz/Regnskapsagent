@@ -14,10 +14,10 @@ export const PROVIDER = {
   legalName: "[Fullt navn]",
   orgNr: null as string | null,
   /** Adressen som oppgis som «trader»-adresse i EU. Kan være en postboks med dokumentasjon. */
-  address: "[Adresse, postnummer og sted]",
-  supportEmail: "[support@bokbuzz.no]",
-  privacyEmail: "[personvern@bokbuzz.no]",
-  phone: "[+47 …]",
+  address: "Nordre Hallset veg 53, Trondheim",
+  supportEmail: "kundeservice@bokbuzz.no",
+  privacyEmail: "kundeservice@bokbuzz.no",
+  phone: "+47 459 28 588",
 };
 
 /** «levert av Ola Nordmann, adresse» eller «levert av Bokbuzz AS, org.nr. …, adresse». */
