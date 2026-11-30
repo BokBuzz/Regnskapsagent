@@ -16,6 +16,7 @@ from ..bank import service as bank
 from ..compliance import opening_balance, saft, vat_settlement
 from ..documents import service as documents
 from ..errors import NotFound, ValidationFailed
+from ..inventory import service as inventory
 from ..invoicing import ehf
 from ..invoicing import service as invoicing
 from ..ledger import service as ledger
@@ -721,6 +722,8 @@ class ProductBody(BaseModel):
     vat_code: str | None = None
     account: str = Field(pattern=r"^3[0-9]{3}$")
     active: bool = True
+    stock_item: bool = False
+    cost_price_ore: int | None = Field(default=None, ge=0, le=10**10)
 
 
 class InvoiceLineBody(BaseModel):
@@ -1040,3 +1043,45 @@ def invoice_ehf(invoice_id: UUID, ctx: CompanyDep, services: ServicesDep) -> Res
                      entity_type="invoice", entity_id=invoice_id, payload={"file": name})
     return Response(xml, media_type="application/xml",
                     headers={"content-disposition": f'attachment; filename="{name}"'})
+
+
+# ---------------------------------------------------------------------------
+# Lager
+# ---------------------------------------------------------------------------
+class StockMovementBody(BaseModel):
+    product_id: UUID
+    kind: Literal["receipt", "adjustment", "count"]
+    movement_date: date
+    quantity_milli: int = Field(ge=-10**12, le=10**12)
+    unit_cost_ore: int | None = Field(default=None, ge=0, le=10**10)
+    note: str | None = Field(default=None, max_length=300)
+
+
+class InventoryChangeBody(BaseModel):
+    as_of: date
+    content_hash: str
+    confirm: bool = False
+
+
+@router.get("/companies/{company_id}/inventory")
+def get_inventory(ctx: CompanyDep, services: ServicesDep, as_of: date | None = None) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return inventory.overview(conn, ctx.company_id, ctx.user_id, as_of)
+
+
+@router.get("/companies/{company_id}/inventory/{product_id}/movements")
+def get_stock_movements(product_id: UUID, ctx: CompanyDep, services: ServicesDep) -> list[dict]:
+    with services.db.tx(ctx.user_id) as conn:
+        return inventory.movements(conn, ctx.company_id, ctx.user_id, product_id)
+
+
+@router.post("/companies/{company_id}/inventory/movements", status_code=201)
+def post_stock_movement(body: StockMovementBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return inventory.add_movement(conn, company_id=ctx.company_id, actor=ctx.user_id, **body.model_dump())
+
+
+@router.post("/companies/{company_id}/inventory/change", status_code=201)
+def post_inventory_change(body: InventoryChangeBody, ctx: CompanyDep, services: ServicesDep) -> dict:
+    with services.db.tx(ctx.user_id) as conn:
+        return inventory.post_change(conn, ctx.company_id, ctx.user_id, body.as_of, body.content_hash, body.confirm)

@@ -460,8 +460,55 @@ export interface Product {
   vat_code: string | null;
   account: string;
   active: boolean;
+  stock_item: boolean;
+  cost_price_ore: number | null;
 }
 export type ProductInput = Omit<Product, "id">;
+
+export interface StockItem {
+  product_id: string;
+  name: string;
+  unit: Unit;
+  active: boolean;
+  unit_price_ore: number;
+  quantity_milli: number;
+  avg_cost_ore: number;
+  value_ore: number;
+  last_count: string | null;
+}
+export interface Inventory {
+  as_of: string;
+  items: StockItem[];
+  value_ore: number;
+  booked_ore: number;
+  difference_ore: number;
+  status: "ready" | "in_balance" | "posted" | "future";
+  voucher: { id: string; series: string; number: number; year: number; voucher_date: string } | null;
+  negative: string[];
+  content_hash: string | null;
+}
+export type StockKind = "receipt" | "sale" | "credit" | "adjustment" | "count";
+export interface StockMovement {
+  id: string;
+  product_id: string;
+  movement_date: string;
+  kind: StockKind;
+  quantity_milli: number;
+  unit_cost_ore: number | null;
+  invoice_id: string | null;
+  invoice_number: number | null;
+  invoice_kind: "invoice" | "credit_note" | null;
+  note: string | null;
+  created_at: string;
+}
+export interface StockMovementInput {
+  product_id: string;
+  kind: "receipt" | "adjustment" | "count";
+  movement_date: string;
+  quantity_milli: number;
+  unit_cost_ore?: number | null;
+  note?: string | null;
+}
 
 export type InvoiceStatus = "draft" | "unpaid" | "overdue" | "partly_paid" | "paid" | "credited" | "credit_note";
 
@@ -783,6 +830,15 @@ export class Api {
   createProduct = (cid: string, p: ProductInput) => this.request<Product>("POST", `/companies/${cid}/products`, p);
   updateProduct = (cid: string, id: string, p: ProductInput) =>
     this.request<Product>("PUT", `/companies/${cid}/products/${id}`, p);
+  inventory = (cid: string, asOf?: string) =>
+    this.request<Inventory>("GET", `/companies/${cid}/inventory${asOf ? `?as_of=${asOf}` : ""}`);
+  stockMovements = (cid: string, productId: string) =>
+    this.request<StockMovement[]>("GET", `/companies/${cid}/inventory/${productId}/movements`);
+  addStockMovement = (cid: string, m: StockMovementInput) =>
+    this.request<StockMovement>("POST", `/companies/${cid}/inventory/movements`, m);
+  postInventoryChange = (cid: string, asOf: string, contentHash: string) =>
+    this.request<Inventory>("POST", `/companies/${cid}/inventory/change`,
+      { as_of: asOf, content_hash: contentHash, confirm: true });
   invoices = (cid: string) => this.request<InvoiceRow[]>("GET", `/companies/${cid}/invoices`);
   invoice = (cid: string, id: string) => this.request<InvoiceSummary>("GET", `/companies/${cid}/invoices/${id}`);
   createInvoice = (cid: string, i: InvoiceInput) => this.request<InvoiceSummary>("POST", `/companies/${cid}/invoices`, i);

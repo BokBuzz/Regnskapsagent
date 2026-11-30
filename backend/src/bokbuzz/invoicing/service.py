@@ -98,7 +98,7 @@ def save_settings(conn: Conn, *, company_id: UUID, actor: UUID, data: dict) -> d
 # Kunder og varer
 # ---------------------------------------------------------------------------
 CUSTOMER_FIELDS = ["name", "orgnr", "email", "address_line", "postcode", "city"]
-PRODUCT_FIELDS = ["name", "unit", "unit_price_ore", "vat_code", "account", "active"]
+PRODUCT_FIELDS = ["name", "unit", "unit_price_ore", "vat_code", "account", "active", "stock_item", "cost_price_ore"]
 
 
 def list_customers(conn: Conn, company_id: UUID, actor: UUID) -> list[dict]:
@@ -446,6 +446,8 @@ def _issue_locked(conn: Conn, *, company_id: UUID, actor: UUID, inv: dict, s: di
         [number, kid, Jsonb({k: v for k, v in customer.items() if k != "created_at"}, dumps=_dumps),
          Jsonb(seller, dumps=_dumps), s["totals"]["net_ore"], s["totals"]["vat_ore"], s["totals"]["gross_ore"],
          s["content_hash"], voucher.id, actor, inv["id"]]).fetchone()
+    from ..inventory import service as inventory  # unngår sirkulær import
+    inventory.record_invoice(conn, company_id=company_id, actor=actor, invoice=row, lines=_lines(conn, inv["id"]))
     audit.record(conn, company_id=company_id, actor=actor, event_type=f"{inv['kind']}.issued",
                  entity_type="invoice", entity_id=inv["id"],
                  payload={"number": number, "kid": kid, "voucher_id": str(voucher.id),

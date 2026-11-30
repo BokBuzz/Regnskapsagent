@@ -23,6 +23,7 @@ import VendorRulesPage from "./pages/VendorRulesPage";
 import TeamPage from "./pages/TeamPage";
 import ProjectsPage from "./pages/ProjectsPage";
 import ProjectPage from "./pages/ProjectPage";
+import InventoryPage from "./pages/InventoryPage";
 import AcceptInvitePage from "./pages/AcceptInvitePage";
 import UploadPage from "./pages/UploadPage";
 import VatPage from "./pages/VatPage";
@@ -61,6 +62,7 @@ export default function App() {
         <Route path="team" element={<TeamPage />} />
         <Route path="prosjekter" element={<ProjectsPage />} />
         <Route path="prosjekter/:pid" element={<ProjectPage />} />
+        <Route path="lager" element={<InventoryPage />} />
         <Route path="lonn" element={<PayrollPage />} />
         <Route path="lonn/:rid" element={<PayrollRunPage />} />
         <Route path="lonn/:rid/slipp/:eid" element={<PayslipPage />} />

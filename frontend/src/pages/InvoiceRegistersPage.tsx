@@ -99,7 +99,7 @@ function Customers({ cid }: { cid: string }) {
   );
 }
 
-interface ProductForm { name: string; unit: Unit; price: string; vatCode: string | null; active: boolean }
+interface ProductForm { name: string; unit: Unit; price: string; vatCode: string | null; active: boolean; stock: boolean; cost: string }
 
 function Products({ cid }: { cid: string }) {
   const { api } = useAuth();
@@ -112,18 +112,22 @@ function Products({ cid }: { cid: string }) {
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const price = editing ? parseKroner(editing.f.price) : null;
+  const cost = editing && editing.f.cost.trim() ? parseKroner(editing.f.cost) : null;
+  const costInvalid = !!editing && editing.f.cost.trim() !== "" && (cost === null || cost < 0);
 
   function start(p: Product | null) {
     setSaveError(null);
-    setEditing(p ? { id: p.id, f: { name: p.name, unit: p.unit, price: oreToInput(p.unit_price_ore), vatCode: p.vat_code, active: p.active } }
-      : { id: null, f: { name: "", unit: "stk", price: "", vatCode: vatRegistered ? "3" : null, active: true } });
+    setEditing(p ? { id: p.id, f: { name: p.name, unit: p.unit, price: oreToInput(p.unit_price_ore), vatCode: p.vat_code, active: p.active,
+      stock: p.stock_item, cost: p.cost_price_ore === null ? "" : oreToInput(p.cost_price_ore) } }
+      : { id: null, f: { name: "", unit: "stk", price: "", vatCode: vatRegistered ? "3" : null, active: true, stock: false, cost: "" } });
   }
 
   async function save() {
     if (!editing || price === null) return;
     const vatCode = vatRegistered ? editing.f.vatCode : null;
     const body: ProductInput = { name: editing.f.name.trim(), unit: editing.f.unit, unit_price_ore: price, vat_code: vatCode,
-      account: defaultIncomeAccount(accounts ?? [], vatCode), active: editing.f.active };
+      account: defaultIncomeAccount(accounts ?? [], vatCode), active: editing.f.active,
+      stock_item: editing.f.stock, cost_price_ore: cost };
     setBusy(true);
     setSaveError(null);
     try {
@@ -171,6 +175,17 @@ function Products({ cid }: { cid: string }) {
                 </select>
               </div>
             )}
+            <label className="check span-2">
+              <input type="checkbox" checked={editing.f.stock} onChange={(e) => set({ stock: e.target.checked })} />
+              <span>Lagerført vare (Bokbuzz holder oversikt over antall på lager)</span>
+            </label>
+            {editing.f.stock && (
+              <div>
+                <label htmlFor="p-cost">Innkjøpspris eks. MVA</label>
+                <input id="p-cost" inputMode="decimal" className="num right" value={editing.f.cost} placeholder="0,00"
+                  aria-invalid={costInvalid} onChange={(e) => set({ cost: e.target.value })} />
+              </div>
+            )}
             {editing.id && (
               <label className="check span-2">
                 <input type="checkbox" checked={editing.f.active} onChange={(e) => set({ active: e.target.checked })} />
@@ -180,7 +195,7 @@ function Products({ cid }: { cid: string }) {
           </div>
           <ErrorBox error={saveError} />
           <div className="row">
-            <button className="primary" disabled={busy || !editing.f.name.trim() || price === null || price < 0}
+            <button className="primary" disabled={busy || !editing.f.name.trim() || price === null || price < 0 || costInvalid}
               onClick={() => void save()}>Lagre</button>
             <button className="ghost" onClick={() => setEditing(null)}>Avbryt</button>
           </div>
@@ -198,7 +213,8 @@ function Products({ cid }: { cid: string }) {
             caption="Varer" rows={products} rowKey={(p) => p.id} onOpen={start}
             columns={[
               { key: "name", header: "Navn", mobile: "primary", sortValue: (p) => p.name,
-                render: (p) => <span style={{ fontWeight: 550 }}>{p.name}{!p.active && <> <StatusBadge outline>Inaktiv</StatusBadge></>}</span> },
+                render: (p) => <span style={{ fontWeight: 550 }}>{p.name}{p.stock_item && <> <StatusBadge outline>Lager</StatusBadge></>}
+                  {!p.active && <> <StatusBadge outline>Inaktiv</StatusBadge></>}</span> },
               { key: "unit", header: "Enhet", width: "90px", mobile: "meta", render: (p) => <span className="muted">per {p.unit}</span> },
               { key: "vat", header: "MVA", width: "110px", mobile: "meta", render: (p) => <span className="muted">{vatShort(p.vat_code)}</span> },
               { key: "price", header: "Pris", width: "140px", align: "right", mobile: "right",
