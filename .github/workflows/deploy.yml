@@ -86,5 +86,5 @@ jobs:
           docker push "$WEB_IMAGE"
           gcloud run deploy bokbuzz-web --image "$WEB_IMAGE" --region "$REGION" --quiet
           url=$(gcloud run services describe bokbuzz-web --region "$REGION" --format 'value(status.url)')
-          curl -fsS "$url/healthz"
+          curl -fsS "$url/health-check"
           curl -fsS -o /dev/null "$url/personvern"
