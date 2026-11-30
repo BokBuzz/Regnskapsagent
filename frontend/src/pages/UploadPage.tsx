@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowRight, Camera, CheckCircle2, FileUp, Lightbulb, XCircle } from "lucide-react";
-import { ErrorBox, PageHead } from "../components/ui";
+import { ErrorBox, Notice, PageHead } from "../components/ui";
 import { useAuth } from "../lib/auth";
+import { useLoad } from "../lib/useLoad";
 
 interface Result {
   name: string;
@@ -13,6 +14,8 @@ interface Result {
 export default function UploadPage() {
   const { cid = "" } = useParams();
   const { api } = useAuth();
+  const company = useLoad(() => api.company(cid), [api, cid]);
+  const uploader = company.data?.role === "uploader";
   const camera = useRef<HTMLInputElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -80,7 +83,10 @@ export default function UploadPage() {
           ))}
         </div>
       )}
-      {results.some((r) => r.ok) && (
+      {results.some((r) => r.ok) && uploader && (
+        <Notice kind="ok">Takk! Regnskapsføreren ser bilagene i sin innboks.</Notice>
+      )}
+      {results.some((r) => r.ok) && !uploader && (
         <Link className="button primary block" to={`/c/${cid}/innboks`}>
           Gå til kontroll <ArrowRight size={18} />
         </Link>

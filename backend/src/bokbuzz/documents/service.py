@@ -13,7 +13,7 @@ from ..ledger.service import require_role
 from .filetypes import ALLOWED, sniff_mime
 from .storage import DocumentStorage
 
-UPLOAD_ROLES = frozenset({"owner", "accountant"})
+UPLOAD_ROLES = frozenset({"owner", "accountant", "uploader"})
 
 
 @dataclass(frozen=True)

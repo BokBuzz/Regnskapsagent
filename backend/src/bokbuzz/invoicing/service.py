@@ -30,7 +30,7 @@ from .kid import kid_for_invoice
 
 RECEIVABLES = "1500"
 SALES_VAT_CODES = frozenset({"3", "31", "33", "5", "6"})
-READ_ROLES = frozenset({"owner", "accountant", "reader"})
+READ_ROLES = frozenset({"owner", "accountant", "reader", "auditor"})
 
 
 # ---------------------------------------------------------------------------

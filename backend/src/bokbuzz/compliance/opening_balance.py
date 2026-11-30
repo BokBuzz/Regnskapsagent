@@ -36,7 +36,7 @@ def _existing(conn: Conn, company_id: UUID, year: int) -> dict | None:
 
 
 def get(conn: Conn, company_id: UUID, actor: UUID, year: int) -> dict:
-    ledger.require_role(conn, company_id, actor, frozenset({"owner", "accountant", "reader"}))
+    ledger.require_role(conn, company_id, actor, frozenset({"owner", "accountant", "reader", "auditor"}))
     on = date(year, 1, 1)
     existing = _existing(conn, company_id, year)
     lines = []

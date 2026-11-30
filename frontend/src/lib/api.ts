@@ -114,6 +114,46 @@ export interface VatReturn {
   submission_available: boolean;
 }
 
+export type Role = "owner" | "accountant" | "uploader" | "reader" | "auditor" | "support";
+
+export interface Member {
+  user_id: string;
+  role: Role;
+  email: string | null;
+  expires_at: string | null;
+  created_at: string;
+  is_me: boolean;
+}
+
+export interface Invitation {
+  id: string;
+  email: string;
+  role: Role;
+  access_expires_at: string | null;
+  created_at: string;
+  expires_at: string;
+  token?: string;
+}
+
+export interface InvitationPreview {
+  company_name: string;
+  role: Role;
+  email: string;
+  status: "open" | "accepted" | "expired" | "revoked";
+}
+
+export interface Subscription {
+  plan: string;
+  plan_name: string;
+  price_ore_month: number | null;
+  status: "trialing" | "trial_over" | "active" | "past_due" | "cancelled";
+  trial_ends_at: string | null;
+  trial_days_left: number | null;
+  current_period_end: string | null;
+  provider: string | null;
+  payments_available: boolean;
+}
+
 export interface BulkItem {
   proposal_id: string;
   review_token: string;
@@ -632,6 +672,17 @@ export class Api {
       corrected_draft: corrected ?? null,
       remember_rule: rememberRule,
     });
+  members = (cid: string) => this.request<Member[]>("GET", `/companies/${cid}/members`);
+  updateMember = (cid: string, uid: string, role: Role, accessExpiresAt?: string | null) =>
+    this.request<Member>("PATCH", `/companies/${cid}/members/${uid}`, { role, access_expires_at: accessExpiresAt ?? null });
+  removeMember = (cid: string, uid: string) => this.request<void>("DELETE", `/companies/${cid}/members/${uid}`);
+  invitations = (cid: string) => this.request<Invitation[]>("GET", `/companies/${cid}/invitations`);
+  invite = (cid: string, email: string, role: Role, accessExpiresAt?: string | null) =>
+    this.request<Invitation>("POST", `/companies/${cid}/invitations`, { email, role, access_expires_at: accessExpiresAt ?? null });
+  revokeInvitation = (cid: string, id: string) => this.request<void>("DELETE", `/companies/${cid}/invitations/${id}`);
+  previewInvitation = (token: string) => this.request<InvitationPreview>("POST", "/invitations/preview", { token });
+  acceptInvitation = (token: string) => this.request<{ company_id: string }>("POST", "/invitations/accept", { token });
+  subscription = (cid: string) => this.request<Subscription>("GET", `/companies/${cid}/subscription`);
   bulkReview = (cid: string, proposalIds: string[]) =>
     this.request<BulkSummary>("POST", `/companies/${cid}/proposals/bulk-review`, { proposal_ids: proposalIds });
   bulkApprove = (cid: string, items: { proposal_id: string; review_token: string }[]) =>

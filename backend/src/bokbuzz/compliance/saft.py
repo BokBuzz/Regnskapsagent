@@ -38,7 +38,7 @@ GROUPING_CATEGORY = {"AS": "RF-1167", "ENK": "RF-1175"}  # VERIFISER
 EQUITY_ACCOUNT = "2050"
 RECEIVABLES = "1500"
 JOURNAL_NAMES = {"B": "Bilag", "R": "Reverseringer", "IB": "Inngående balanse"}
-READ_ROLES = frozenset({"owner", "accountant", "reader"})
+READ_ROLES = frozenset({"owner", "accountant", "reader", "auditor"})
 
 
 def _kr(ore: int) -> str:

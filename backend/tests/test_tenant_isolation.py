@@ -38,7 +38,8 @@ def test_other_user_gets_404_on_every_company_route(client, app_db, user):
     real_ids = {"voucher_id": posted.id, "document_id": doc["id"], "proposal_id": uuid.uuid4(),
                 "year": 2026, "month": 3, "match_id": uuid.uuid4(), "term": 1,
                 "employee_id": uuid.uuid4(), "run_id": uuid.uuid4(), "customer_id": cust["id"],
-                "product_id": prod["id"], "invoice_id": inv["id"], "rule_id": uuid.uuid4()}
+                "product_id": prod["id"], "invoice_id": inv["id"], "rule_id": uuid.uuid4(),
+                "user_id": uuid.uuid4(), "invitation_id": uuid.uuid4()}
     attacker = uuid.uuid4()
     create_company(app_db, attacker)  # angriperen har et eget selskap
 

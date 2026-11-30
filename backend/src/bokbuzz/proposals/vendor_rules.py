@@ -101,7 +101,7 @@ def remember(conn: Conn, *, company_id: UUID, actor: UUID, proposal: dict, draft
 
 
 def list_rules(conn: Conn, company_id: UUID, actor: UUID) -> list[dict]:
-    require_role(conn, company_id, actor, frozenset({"owner", "accountant", "reader"}))
+    require_role(conn, company_id, actor, frozenset({"owner", "accountant", "reader", "auditor"}))
     return conn.execute(
         "select r.*, a.name as account_name from bokbuzz.vendor_rules r"
         " join bokbuzz.accounts a on a.company_id = r.company_id and a.number = r.account"

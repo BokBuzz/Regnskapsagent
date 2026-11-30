@@ -20,6 +20,8 @@ import ProposalPage from "./pages/ProposalPage";
 import ReportPage from "./pages/ReportPage";
 import SaftPage from "./pages/SaftPage";
 import VendorRulesPage from "./pages/VendorRulesPage";
+import TeamPage from "./pages/TeamPage";
+import AcceptInvitePage from "./pages/AcceptInvitePage";
 import UploadPage from "./pages/UploadPage";
 import VatPage from "./pages/VatPage";
 import VoucherPage from "./pages/VoucherPage";
@@ -33,6 +35,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<CompaniesPage />} />
+      <Route path="/invitasjon/:token" element={<AcceptInvitePage />} />
       <Route path="/c/:cid" element={<CompanyLayout />}>
         <Route index element={<Navigate to="oversikt" replace />} />
         <Route path="oversikt" element={<OverviewPage />} />
@@ -53,6 +56,7 @@ export default function App() {
         <Route path="inngaende-balanse" element={<OpeningBalancePage />} />
         <Route path="saft" element={<SaftPage />} />
         <Route path="regler" element={<VendorRulesPage />} />
+        <Route path="team" element={<TeamPage />} />
         <Route path="lonn" element={<PayrollPage />} />
         <Route path="lonn/:rid" element={<PayrollRunPage />} />
         <Route path="lonn/:rid/slipp/:eid" element={<PayslipPage />} />
