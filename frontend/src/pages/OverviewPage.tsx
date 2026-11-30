@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router-dom";
-import { CalendarClock, Camera, FileUp, Info, PartyPopper } from "lucide-react";
+import { CalendarClock, Camera, ChevronRight, FileUp, Info, PartyPopper } from "lucide-react";
 import { Amount, ErrorBox, PageHead, StatusBadge, type Tone } from "../components/ui";
 import { MonthChart } from "../components/MonthChart";
 import type { Overview } from "../lib/api";
@@ -130,14 +130,17 @@ function Tasks({ cid, t }: { cid: string; t: Overview["tasks"] }) {
     return <div className="row" style={{ gap: 10, paddingTop: 6 }}><StatusBadge tone="ok">Alt er à jour</StatusBadge></div>;
   }
   return (
-    <div className="task-grid">
+    <ul className="task-list">
       {items.map((i) => (
-        <Link key={i.label} className={`task ${i.n === 0 ? "zero" : ""}`} to={`/c/${cid}/${i.to}`}>
-          <span className="n">{i.n}</span>
-          <StatusBadge tone={i.n === 0 ? "neutral" : i.tone}>{i.label}</StatusBadge>
-        </Link>
+        <li key={i.label}>
+          <Link className={`t-${i.n === 0 ? "zero" : i.tone}`} to={`/c/${cid}/${i.to}`}>
+            <span className="grow">{i.label}</span>
+            <span className="n">{i.n}</span>
+            <ChevronRight size={18} className="chev" aria-hidden />
+          </Link>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
 

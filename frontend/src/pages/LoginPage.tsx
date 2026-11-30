@@ -67,6 +67,12 @@ export default function LoginPage() {
       {hero}
       <main className="narrow stack">
         <form className="card stack" onSubmit={submit}>
+          <div className="seg login-seg" role="tablist" aria-label="Logg inn eller opprett konto">
+            <button type="button" role="tab" aria-selected={mode === "in"} className={mode === "in" ? "on" : ""}
+              onClick={() => { setMode("in"); setError(null); }}>Logg inn</button>
+            <button type="button" role="tab" aria-selected={mode === "up"} className={mode === "up" ? "on" : ""}
+              onClick={() => { setMode("up"); setError(null); }}>Ny bruker</button>
+          </div>
           <h2>{mode === "in" ? <>Logg <em>inn</em></> : <>Opprett <em>konto</em></>}</h2>
           <div>
             <label htmlFor="email">E-post</label>
@@ -84,9 +90,6 @@ export default function LoginPage() {
           {info && <Notice kind="ok">{info}</Notice>}
           <button className="primary block" type="submit" disabled={busy}>
             {mode === "in" ? "Logg inn" : "Opprett konto"}
-          </button>
-          <button type="button" className="ghost block" onClick={() => setMode(mode === "in" ? "up" : "in")}>
-            {mode === "in" ? "Ny bruker? Opprett konto" : "Har du konto? Logg inn"}
           </button>
         </form>
         <div className="steps">

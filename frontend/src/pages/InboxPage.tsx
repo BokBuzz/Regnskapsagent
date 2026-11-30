@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { CheckCheck, ChevronRight, Inbox, Loader2, PartyPopper, RefreshCw, X } from "lucide-react";
-import { Amount, Avatar, EmptyState, ErrorBox, Loading, Notice, PageHead, STATUS_LABEL, STATUS_TONE, StatusBadge } from "../components/ui";
+import { Amount, EmptyState, ErrorBox, Loading, Notice, PageHead, STATUS_LABEL, STATUS_TONE, StatusBadge } from "../components/ui";
 import type { BulkResult, BulkSummary, Proposal } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/money";
@@ -131,14 +131,19 @@ export default function InboxPage() {
             const name = p.extraction?.supplier_name ?? p.draft?.description ?? "Bilag uten forslag";
             const body = (
               <>
-                <Avatar name={name} tone={p.status === "needs_manual" ? "honey" : "brand"} />
                 <span className="grow">
-                  <span className="title" style={{ display: "block" }}>{p.draft?.description ?? name}</span>
+                  <span className="title" style={{ display: "block" }}>{name}</span>
                   <span className="sub" style={{ display: "block" }}>
                     {p.draft ? formatDate(p.draft.voucher_date) : "Mangler opplysninger"}
-                    {p.warnings.length > 0 && ` · ${p.warnings.length} merknad${p.warnings.length > 1 ? "er" : ""}`}
+                    {p.draft?.description && !p.draft.description.startsWith(name) ? ` · ${p.draft.description}` : ""}
                   </span>
-                  <span style={{ display: "block", marginTop: 8 }}><StatusBadge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</StatusBadge></span>
+                  {(p.status !== "pending" || p.warnings.length > 0) && (
+                    <span style={{ display: "block", marginTop: 8 }}>
+                      {p.status !== "pending"
+                        ? <StatusBadge tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</StatusBadge>
+                        : <StatusBadge tone="warn">{p.warnings.length} merknad{p.warnings.length > 1 ? "er" : ""}</StatusBadge>}
+                    </span>
+                  )}
                 </span>
                 {p.extraction?.total_amount_ore != null && (
                   <span className="amount" style={{ flex: "none", alignSelf: "flex-start", marginTop: 4 }}><Amount ore={p.extraction.total_amount_ore} /></span>
