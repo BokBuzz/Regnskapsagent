@@ -43,6 +43,7 @@ export default function App() {
   if (pathname === "/vilkar") return <LegalPage kind="terms" />;
   if (pathname === "/databehandleravtale") return <LegalPage kind="dpa" />;
   if (pathname === "/personvern") return <LegalPage kind="privacy" />;
+  if (pathname === "/support") return <LegalPage kind="support" />;
   if (state.status === "loading") return <div className="center muted">Laster …</div>;
   if (state.status === "signed_out") return <LoginPage />;
   if (state.status === "needs_mfa_enroll" || state.status === "needs_mfa_verify") return <MfaPage />;

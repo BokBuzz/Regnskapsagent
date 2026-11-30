@@ -1,16 +1,17 @@
 import { Link } from "react-router-dom";
 import { Logo, Notice } from "../components/ui";
+import { PROVIDER, providerLine } from "../lib/provider";
 
 /** Versjonen må være lik backend (bokbuzz/terms.py). Økes når teksten endres. */
-export const TERMS_VERSION = "2026-11-30";
+export const TERMS_VERSION = "2026-12-01";
 
 interface Section { h: string; p: string[] }
 
 // UTKAST: tekstene må gjennomgås av jurist før de brukes overfor betalende kunder.
-// Felter i [hakeparentes] fylles ut av Bokbuzz.
+// Felter i [hakeparentes] fylles ut av Bokbuzz. Leverandøren står i lib/provider.ts.
 const TERMS: Section[] = [
   { h: "1. Avtalen", p: [
-    "Disse vilkårene gjelder bruk av Bokbuzz, en nettbasert regnskapsprogramvare levert av [Bokbuzz AS, org.nr. …] («Bokbuzz»). Vilkårene gjelder mellom Bokbuzz og virksomheten som registrerer seg («kunden»). For regnskapskontor gjelder vilkårene mellom Bokbuzz og kontoret.",
+    `Disse vilkårene gjelder bruk av Bokbuzz, en nettbasert regnskapsprogramvare levert av ${providerLine()} («Bokbuzz» eller «leverandøren»). Vilkårene gjelder mellom leverandøren og virksomheten som registrerer seg («kunden»). For regnskapskontor gjelder vilkårene mellom leverandøren og kontoret.`,
     "Ved å krysse av ved registrering bekrefter du at du har fullmakt til å inngå avtalen på vegne av virksomheten.",
   ] },
   { h: "2. Hva Bokbuzz gjør", p: [
@@ -34,11 +35,15 @@ const TERMS: Section[] = [
     "Kunden kan si opp når som helst. Etter oppsigelse kan kunden hente ut data i 90 dager. Deretter slettes data som ikke må oppbevares etter bokføringsloven, og resten slettes når oppbevaringsplikten utløper.",
   ] },
   { h: "8. Lovvalg", p: ["Avtalen følger norsk rett. Tvister løses ved [Oslo tingrett]."] },
+  { h: "9. Overdragelse", p: [
+    "Leverandøren kan overdra avtalen og databehandleravtalen til et selskap som viderefører Bokbuzz, for eksempel et aksjeselskap leverandøren oppretter. Kunden varsles minst 30 dager i forveien. Vilkårene, databehandleravtalen og kundens data følger med uendret, og kunden kan si opp før overdragelsen.",
+  ] },
+  { h: "10. Kontakt", p: [`Spørsmål om avtalen sendes til ${PROVIDER.supportEmail}.`] },
 ];
 
 const DPA: Section[] = [
   { h: "1. Parter og formål", p: [
-    "Denne databehandleravtalen er inngått mellom kunden (behandlingsansvarlig) og Bokbuzz (databehandler), jf. personvernforordningen (GDPR) artikkel 28. Når et regnskapskontor bruker Bokbuzz for sine kunder, er kontoret databehandler for kunden og Bokbuzz underdatabehandler for kontoret.",
+    `Denne databehandleravtalen er inngått mellom kunden (behandlingsansvarlig) og leverandøren av Bokbuzz, ${providerLine()} («Bokbuzz», databehandler), jf. personvernforordningen (GDPR) artikkel 28. Når et regnskapskontor bruker Bokbuzz for sine kunder, er kontoret databehandler for kunden og Bokbuzz underdatabehandler for kontoret.`,
     "Formålet er å levere regnskapsprogramvaren: lagre og lese bilag, foreslå kontering, føre regnskap etter kundens godkjenning, lage rapporter og lønn.",
   ] },
   { h: "2. Hvilke opplysninger", p: [
@@ -47,7 +52,7 @@ const DPA: Section[] = [
   ] },
   { h: "3. Databehandlerens plikter", p: [
     "Bokbuzz behandler opplysningene bare etter kundens instruks, som er denne avtalen og kundens bruk av tjenesten.",
-    "Alle som har tilgang er underlagt taushetsplikt. Tilgang for Bokbuzz-ansatte gis bare for brukerstøtte etter kundens forespørsel, og logges.",
+    "Alle som har tilgang er underlagt taushetsplikt. Leverandøren og eventuelle medhjelpere får tilgang bare for brukerstøtte etter kundens forespørsel, og tilgangen logges.",
     "Bokbuzz har tiltak etter artikkel 32: kryptering under overføring og lagring, tofaktorinnlogging, tilgangskontroll per selskap i databasen, revisjonsspor som ikke kan endres, og sikkerhetskopier.",
     "Bokbuzz varsler kunden uten ugrunnet opphold, og senest innen 36 timer, ved brudd på personopplysningssikkerheten.",
     "Bokbuzz hjelper kunden med å svare på forespørsler fra de registrerte og med vurderinger av personvernkonsekvenser.",
@@ -60,7 +65,10 @@ const DPA: Section[] = [
   { h: "6. Revisjon", p: [
     "Kunden kan be om dokumentasjon på at avtalen følges, og gjennomføre revisjon med rimelig varsel.",
   ] },
-  { h: "7. Varighet og sletting", p: [
+  { h: "7. Overdragelse", p: [
+    "Overdras vilkårene til et selskap (punkt 9 i vilkårene), følger denne avtalen med, og selskapet trer inn som databehandler på de samme vilkårene.",
+  ] },
+  { h: "8. Varighet og sletting", p: [
     "Avtalen gjelder så lenge Bokbuzz behandler opplysninger for kunden. Ved opphør utleveres eller slettes opplysningene etter kundens valg, med unntak av det som må oppbevares etter bokføringsloven.",
   ] },
 ];
@@ -68,7 +76,7 @@ const DPA: Section[] = [
 // Personvernerklæring (kreves av App Store og Google Play). Gjelder appen og nettsiden.
 const PRIVACY: Section[] = [
   { h: "1. Hvem vi er", p: [
-    "Bokbuzz er en regnskapsapp levert av [Bokbuzz AS, org.nr. …, adresse …]. Spørsmål om personvern sendes til [personvern@bokbuzz.no].",
+    `Bokbuzz er en regnskapsapp levert av ${providerLine()}. Spørsmål om personvern sendes til ${PROVIDER.privacyEmail}.`,
     "For brukerkontoen din (navn, e-post, innlogging) er Bokbuzz behandlingsansvarlig. For regnskapet og bilagene er virksomheten du fører regnskap for behandlingsansvarlig, og Bokbuzz er databehandler etter databehandleravtalen.",
   ] },
   { h: "2. Hva vi samler inn", p: [
@@ -94,30 +102,55 @@ const PRIVACY: Section[] = [
   ] },
 ];
 
-export default function LegalPage({ kind }: { kind: "terms" | "dpa" | "privacy" }) {
-  const sections = kind === "terms" ? TERMS : kind === "dpa" ? DPA : PRIVACY;
+// Støtteside (App Store krever en støtte-URL). Ligger på /support og kan leses uten innlogging.
+const SUPPORT: Section[] = [
+  { h: "Kontakt", p: [
+    `E-post: ${PROVIDER.supportEmail}. Vi svarer vanligvis innen to virkedager.`,
+    `Bokbuzz leveres av ${providerLine()}.`,
+  ] },
+  { h: "Slik kommer du i gang", p: [
+    "Logg inn eller lag en bruker, og opprett firmaet ditt. Trykk Nytt bilag og ta bilde av kvitteringen. Bokbuzz leser dato, beløp, leverandør og MVA og legger et forslag under Til kontroll. Du kontrollerer forslaget og bokfører det selv.",
+    "Har du ikke nett, venter bilaget trygt på telefonen og sendes av seg selv når nettet er tilbake.",
+  ] },
+  { h: "Slett kontoen", p: [
+    "Trykk på ikonet øverst til høyre, velg Min konto og Slett kontoen min. Innloggingen slettes med en gang. Bokførte bilag blir værende hos virksomheten i fem år, fordi bokføringsloven krever det.",
+  ] },
+];
+
+const TITLES = {
+  terms: <>Vilkår for <em>bruk</em></>,
+  dpa: <>Databehandler<em>avtale</em></>,
+  privacy: <>Person<em>vern</em></>,
+  support: <>Kontakt og <em>hjelp</em></>,
+};
+
+export default function LegalPage({ kind }: { kind: "terms" | "dpa" | "privacy" | "support" }) {
+  const sections = { terms: TERMS, dpa: DPA, privacy: PRIVACY, support: SUPPORT }[kind];
   return (
     <main className="narrow stack legal">
       <Link to="/" style={{ textDecoration: "none", color: "inherit" }}><Logo /></Link>
       <div style={{ marginTop: 20 }}>
-        <div className="muted small" style={{ textTransform: "uppercase", letterSpacing: "0.14em", marginBottom: 10 }}>
+        {kind !== "support" && <div className="muted small" style={{ textTransform: "uppercase", letterSpacing: "0.14em", marginBottom: 10 }}>
           Versjon {TERMS_VERSION}
-        </div>
-        <h1>{kind === "terms" ? <>Vilkår for <em>bruk</em></> : kind === "dpa" ? <>Databehandler<em>avtale</em></>
-          : <>Person<em>vern</em></>}</h1>
+        </div>}
+        <h1>{TITLES[kind]}</h1>
       </div>
-      <Notice kind="warn">Utkast til pilot. Teksten gjennomgås av jurist før endelig versjon.</Notice>
+      {kind !== "support" && <Notice kind="warn">Utkast til pilot. Teksten gjennomgås av jurist før endelig versjon.</Notice>}
       {sections.map((s) => (
         <section key={s.h} className="stack-sm">
           <h2 className="h3">{s.h}</h2>
           {s.p.map((t, i) => <p key={i}>{t}</p>)}
         </section>
       ))}
-      <p className="muted small">
+      {kind === "support" ? (
+        <p className="muted small">
+          Se også <Link to="/personvern">personvernerklæringen</Link> og <Link to="/vilkar">vilkårene for bruk</Link>.
+        </p>
+      ) : <p className="muted small">
         Se også {kind !== "terms" && <><Link to="/vilkar">vilkårene for bruk</Link>{kind === "privacy" ? ", " : "."}</>}
         {kind !== "dpa" && <><Link to="/databehandleravtale">databehandleravtalen</Link>{kind === "terms" ? " og " : "."}</>}
         {kind === "terms" && <><Link to="/personvern">personvernerklæringen</Link>.</>}
-      </p>
+      </p>}
     </main>
   );
 }
