@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowRight, Camera, CheckCircle2, CloudOff, FileUp, Lightbulb, XCircle } from "lucide-react";
 import { InstallHint } from "../components/InstallHint";
-import { ErrorBox, Notice, StatusBadge, type Tone } from "../components/ui";
+import { ErrorBox, Notice, PageHead, StatusBadge, type Tone } from "../components/ui";
 import { docStep, stepLabels, whenSent } from "../lib/docStatus";
 import { useAuth } from "../lib/auth";
 import type { Api } from "../lib/api";
@@ -148,9 +148,7 @@ export default function UploadPage() {
 
   return (
     <div className="stack upload">
-      <div className="upload-head">
-        <h1>Send bilag</h1>
-      </div>
+      <PageHead eyebrow={uploader ? company.data?.name : "Nytt bilag"} title={<>Hva har du <em>kjøpt?</em></>} />
 
       <button type="button" className={`viewfinder ${dragging ? "drag" : ""}`} disabled={busy}
         onClick={() => (desk ? files.current?.click() : void takePhoto())}
@@ -162,7 +160,8 @@ export default function UploadPage() {
           {busy ? <span className="spinner" /> : desk ? <FileUp size={30} strokeWidth={1.75} /> : <Camera size={30} strokeWidth={1.75} />}
         </span>
         <span className="vf-title">
-          {busy ? "Sender …" : desk ? "Slipp bilag her" : lastOk ? "Ta bilde av neste" : "Ta bilde av kvitteringen"}
+          {busy ? <>Sender <em>…</em></> : desk ? <>Slipp bilag <em>her.</em></>
+            : lastOk ? <>Ta bilde av <em>neste.</em></> : <>Ta bilde av<br /><em>kvitteringen.</em></>}
         </span>
         <span className="vf-sub">
           {desk ? "Eller klikk for å velge bilder og PDF. Vi leser dato, beløp, leverandør og MVA."

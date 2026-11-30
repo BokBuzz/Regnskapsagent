@@ -71,7 +71,7 @@ export default function InboxPage() {
     <div className="stack">
       <PageHead
         eyebrow={items.length ? `${items.length} venter` : "Innboks"}
-        title="Til kontroll"
+        title={<>Til <em>kontroll</em></>}
         action={
           <div className="row" style={{ gap: 8 }}>
             {ready.length > 1 && !selecting && (

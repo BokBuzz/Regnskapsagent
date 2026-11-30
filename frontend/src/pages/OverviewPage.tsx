@@ -110,7 +110,7 @@ function OverviewBody({ cid, d }: { cid: string; d: Overview }) {
           </>
         )}
         <div className="quick">
-          <Link className="button honey" to={`/c/${cid}/opplasting`}><Camera size={18} /> Nytt bilag</Link>
+          <Link className="button primary" to={`/c/${cid}/opplasting`}><Camera size={18} /> Nytt bilag</Link>
           <Link className="button" to={`/c/${cid}/bank`}><FileUp size={18} /> Importer kontoutskrift</Link>
         </div>
       </section>

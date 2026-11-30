@@ -83,14 +83,15 @@ function Clients({ fid }: { fid: string }) {
     <>
       <div className="page-head">
         <div>
-          <h1>Kunder</h1>
+          <div className="eyebrow">Kunder</div>
+          <h1>God <em>arbeidsdag</em></h1>
           {rows.length > 0 && (
             <p className="muted firm-summary">
               {rows.length} kunder. {uploads} nye bilag de siste 7 dagene.
             </p>
           )}
         </div>
-        <button onClick={() => setAdding(true)}><Plus size={18} /> Ny kunde</button>
+        <button className="primary" onClick={() => setAdding(true)}><Plus size={18} /> Ny kunde</button>
       </div>
       {rows.length > 0 && (
         <section className={`queue-card ${next ? "" : "clear"}`}>
@@ -179,6 +180,7 @@ function Staff({ fid, isAdmin }: { fid: string; isAdmin: boolean }) {
     <>
       <div className="page-head">
         <div>
+          <div className="eyebrow">Kontoret</div>
           <h1>Ansatte</h1>
         </div>
       </div>
