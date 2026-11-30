@@ -26,6 +26,8 @@ import ProjectPage from "./pages/ProjectPage";
 import InventoryPage from "./pages/InventoryPage";
 import YearEndPage from "./pages/YearEndPage";
 import AcceptInvitePage from "./pages/AcceptInvitePage";
+import AcceptFirmInvitePage from "./pages/AcceptFirmInvitePage";
+import FirmPage from "./pages/FirmPage";
 import UploadPage from "./pages/UploadPage";
 import VatPage from "./pages/VatPage";
 import VoucherPage from "./pages/VoucherPage";
@@ -40,6 +42,8 @@ export default function App() {
     <Routes>
       <Route path="/" element={<CompaniesPage />} />
       <Route path="/invitasjon/:token" element={<AcceptInvitePage />} />
+      <Route path="/kontor-invitasjon/:token" element={<AcceptFirmInvitePage />} />
+      <Route path="/kontor/:fid" element={<FirmPage />} />
       <Route path="/c/:cid" element={<CompanyLayout />}>
         <Route index element={<Navigate to="oversikt" replace />} />
         <Route path="oversikt" element={<OverviewPage />} />

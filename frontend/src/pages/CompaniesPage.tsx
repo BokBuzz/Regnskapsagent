@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { Building2, CarTaxiFront, ChevronRight, LogOut, Plus, Search, User } from "lucide-react";
+import { Briefcase, Building2, CarTaxiFront, ChevronRight, LogOut, Plus, Search, User } from "lucide-react";
 import { Avatar, ErrorBox, Loading, Logo, Notice, StatusBadge } from "../components/ui";
 import type { Entity, Module, OrgForm } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -11,11 +11,16 @@ const ORG_FORM_LABEL: Record<string, string> = { ENK: "Enkeltpersonforetak", AS:
 export default function CompaniesPage() {
   const { api, signOut } = useAuth();
   const { data, error, loading } = useLoad(() => api.companies(), [api]);
+  const firms = useLoad(() => api.firms(), [api]);
   const [adding, setAdding] = useState(false);
 
-  if (loading) return <main className="narrow"><Loading /></main>;
-  if (data && data.length === 1 && !adding) return <Navigate to={`/c/${data[0].id}`} replace />;
-  const first = !data?.length;
+  if (loading || firms.loading) return <main className="narrow"><Loading /></main>;
+  // Kunder hos et regnskapskontor vises på kontorets side, ikke her.
+  const own = (data ?? []).filter((c) => !c.via_firm);
+  const myFirms = firms.data ?? [];
+  if (myFirms.length === 1 && own.length === 0 && !adding) return <Navigate to={`/kontor/${myFirms[0].id}`} replace />;
+  if (myFirms.length === 0 && own.length === 1 && !adding) return <Navigate to={`/c/${own[0].id}`} replace />;
+  const first = own.length === 0 && myFirms.length === 0;
 
   return (
     <main className="narrow stack">
@@ -29,13 +34,27 @@ export default function CompaniesPage() {
         <div className="muted small" style={{ textTransform: "uppercase", letterSpacing: "0.14em", marginBottom: 10 }}>
           {first ? "Steg 1 av 1" : "Dine regnskap"}
         </div>
-        <h1>{first ? <>Kom <em>i gang</em></> : <>Velg <em>selskap</em></>}</h1>
+        <h1>{first ? <>Kom <em>i gang</em></> : <>Velg <em>regnskap</em></>}</h1>
         {first && <p className="lede" style={{ marginTop: 12 }}>Det tar under ett minutt. Vi henter opplysningene fra Brønnøysund.</p>}
       </div>
-      <ErrorBox error={error} />
-      {data && data.length > 0 && (
+      <ErrorBox error={error ?? firms.error} />
+      {myFirms.length > 0 && (
         <div className="card list">
-          {data.map((c) => (
+          {myFirms.map((f) => (
+            <Link key={f.id} className="item" to={`/kontor/${f.id}`}>
+              <span className="avatar firm-mark" aria-hidden><Briefcase size={20} /></span>
+              <span className="grow">
+                <span className="title" style={{ display: "block" }}>{f.name}</span>
+                <span className="sub">Regnskapskontor · {f.clients ?? 0} {f.clients === 1 ? "kunde" : "kunder"}</span>
+              </span>
+              <ChevronRight className="chev" size={20} />
+            </Link>
+          ))}
+        </div>
+      )}
+      {own.length > 0 && (
+        <div className="card list">
+          {own.map((c) => (
             <Link key={c.id} className="item" to={`/c/${c.id}`}>
               <Avatar name={c.name} />
               <span className="grow">
@@ -50,13 +69,14 @@ export default function CompaniesPage() {
       {data && (first || adding) ? (
         <Onboarding />
       ) : (
-        <button className="block" onClick={() => setAdding(true)}><Plus size={18} /> Legg til selskap</button>
+        <button className="block" onClick={() => setAdding(true)}><Plus size={18} /> Legg til eget selskap</button>
       )}
     </main>
   );
 }
 
-function Onboarding() {
+/** Registrering av et foretak. Med `firmId` oppretter regnskapskontoret en kunde. */
+export function Onboarding({ firmId, onCancel }: { firmId?: string; onCancel?: () => void } = {}) {
   const { api } = useAuth();
   const nav = useNavigate();
   const [orgnr, setOrgnr] = useState("");
@@ -96,11 +116,17 @@ function Onboarding() {
     setError(null);
     try {
       const modules: Module[] = taxi ? ["taxi"] : [];
-      const c = await api.createCompany({
+      const input = {
         orgnr: orgnr.replace(/\s/g, ""), name, org_form: orgForm, modules,
         vat_registered: entity ? entity.vat_registered : true,
-      });
-      nav(`/c/${c.id}`);
+      };
+      if (firmId) {
+        const c = await api.createFirmClient(firmId, input);
+        nav(`/c/${c.id}/team?ny-kunde=1`);
+      } else {
+        const c = await api.createCompany(input);
+        nav(`/c/${c.id}`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -109,7 +135,10 @@ function Onboarding() {
 
   return (
     <section className="card stack">
-      <h2>Registrer <em>foretaket</em></h2>
+      <div className="spread">
+        <h2>{firmId ? <>Ny <em>kunde</em></> : <>Registrer <em>foretaket</em></>}</h2>
+        {onCancel && <button type="button" className="ghost" onClick={onCancel}>Avbryt</button>}
+      </div>
       <form onSubmit={lookup}>
         <label htmlFor="orgnr">Organisasjonsnummer</label>
         <input id="orgnr" inputMode="numeric" placeholder="9 siffer" required value={orgnr}
@@ -175,12 +204,17 @@ function Onboarding() {
           </div>
           <label className="check confirm">
             <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
-            <span>Jeg forstår at jeg selv kontrollerer og bokfører hvert bilag. Bokbuzz foreslår, men fører
-              ikke regnskapet for meg.</span>
+            {firmId ? (
+              <span>Kunden har gitt kontoret oppdraget, og vi har avtale med kunden om å behandle regnskapsdata
+                i Bokbuzz. Kontoret kontrollerer og bokfører hvert bilag.</span>
+            ) : (
+              <span>Jeg forstår at jeg selv kontrollerer og bokfører hvert bilag. Bokbuzz foreslår, men fører
+                ikke regnskapet for meg.</span>
+            )}
           </label>
           <button className="primary block" disabled={busy || !name.trim() || !accepted || unsupported}
             onClick={() => void create()}>
-            Opprett regnskap
+            {firmId ? "Opprett kunde" : "Opprett regnskap"}
           </button>
         </div>
       )}

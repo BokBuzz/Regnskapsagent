@@ -179,6 +179,22 @@ for ukurante varer håndteres ikke automatisk).
 kontovalg 8960/2050 og hvordan kontoene knyttes til postene i næringsspesifikasjonen (grupperingskoder mangler).
 Gevinst eller tap ved salg av driftsmiddel føres som manuelt bilag. Saldoavskrivning for skatt beregnes ikke.
 
+## Runde 14 (30.11.2026): fase 8, regnskapskontor og kunde-app (pilot)
+
+| Område | Hva | Testet |
+|---|---|---|
+| Regnskapskontor | Kontor med ansatte (admin eller regnskapsfører). Alle ansatte blir regnskapsfører i alle kontorets kunder, også kunder som kommer senere og ansatte som kommer senere. Tilgangen er vanlige medlemskap merket med kontoret, så RLS og roller gjelder uendret | 3 tester |
+| Oppsett | Bokbuzz oppretter kontoret: `python -m bokbuzz.admin create-firm --name ... --email ...` gir en admin-lenke (30 dager). Admin inviterer flere ansatte fra appen | 1 test |
+| Kunder | Kontoret oppretter kunden fra orgnr (uten eier) og inviterer kunden som opplaster, eier eller leser. Eieren kan avslutte samarbeidet, og da mister kontoret tilgangen. Kontortilgang kan ikke fjernes enkeltvis i selskapets team | 2 tester |
+| Kundeliste | Alle kunder med bilag til kontroll, nye bilag siste 7 dager, siste opplasting og om kunden er invitert. Sortert etter mest å gjøre, med søk | 1 test |
+| Bytte kunde | Kundevelger øverst bytter kunde og blir på samme side (for eksempel Til kontroll). «Alle kunder» i menyen | Klikket gjennom |
+| Kunde-appen | Opplasteren havner rett på kamera og opplasting, får hjelp til å legge Bokbuzz på hjemskjermen og ser status på sendte bilag | Klikket gjennom på mobil |
+| Vanlig kunde | Registrering gir som før ett eget selskap der kunden selv bokfører | Uendret |
+
+**Migrasjon 0013** må kjøres i Supabase før merge.
+Gjenstår til pilot: databehandleravtale og vilkår som dokumenter, e-postutsending av invitasjoner (lenken kopieres i dag),
+grupperingskoder, virusskanning og restore-øvelse.
+
 ## Gjenstår (neste runder)
 
 - **Fase 0 (eier):** rotere lekket legitimasjon, deaktivere n8n-webhooken, regnskapsfører starter
