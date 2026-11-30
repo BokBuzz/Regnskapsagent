@@ -487,6 +487,65 @@ export interface Inventory {
   negative: string[];
   content_hash: string | null;
 }
+export interface FixedAsset {
+  id: string;
+  name: string;
+  account: string;
+  account_name: string | null;
+  acquired_date: string;
+  cost_ore: number;
+  residual_ore: number;
+  lifetime_months: number;
+  tax_group: string | null;
+  status: "active" | "disposed";
+  disposed_date: string | null;
+  note: string | null;
+  depreciated_ore: number;
+  book_value_ore: number;
+}
+export interface FixedAssetInput {
+  name: string;
+  account: string;
+  acquired_date: string;
+  cost_ore: number;
+  residual_ore: number;
+  lifetime_months: number;
+  tax_group: string | null;
+  note: string | null;
+}
+export interface FixedAssetUpdate {
+  name: string;
+  residual_ore: number;
+  lifetime_months: number;
+  tax_group: string | null;
+  note: string | null;
+  disposed_date: string | null;
+}
+export interface Depreciation {
+  year: number;
+  date: string;
+  lines: { asset_id: string; name: string; account: string; amount_ore: number }[];
+  total_ore: number;
+  content_hash: string | null;
+}
+export interface YearEnd {
+  year: number;
+  org_form: "ENK" | "AS";
+  year_over: boolean;
+  periods_open: number;
+  periods: number;
+  checks: { key: string; ok: boolean; blocking: boolean; text: string }[];
+  depreciation: Depreciation;
+  result_before_tax_ore: number;
+  tax_booked_ore: number;
+  tax_estimate_ore: number;
+  tax_ore: number;
+  result_after_tax_ore: number;
+  lines: { account: string; amount_ore: number; description: string }[];
+  closing: { year: number; result_ore: number; tax_ore: number; voucher_id: string | null; closed_at: string } | null;
+  can_close: boolean;
+  content_hash: string | null;
+}
 export type StockKind = "receipt" | "sale" | "credit" | "adjustment" | "count";
 export interface StockMovement {
   id: string;
@@ -830,6 +889,20 @@ export class Api {
   createProduct = (cid: string, p: ProductInput) => this.request<Product>("POST", `/companies/${cid}/products`, p);
   updateProduct = (cid: string, id: string, p: ProductInput) =>
     this.request<Product>("PUT", `/companies/${cid}/products/${id}`, p);
+  fixedAssets = (cid: string) =>
+    this.request<{ assets: FixedAsset[]; accounts: { number: string; name: string }[] }>("GET", `/companies/${cid}/fixed-assets`);
+  createFixedAsset = (cid: string, a: FixedAssetInput) => this.request<FixedAsset>("POST", `/companies/${cid}/fixed-assets`, a);
+  updateFixedAsset = (cid: string, id: string, a: FixedAssetUpdate) =>
+    this.request<FixedAsset>("PUT", `/companies/${cid}/fixed-assets/${id}`, a);
+  yearEnd = (cid: string, year: number, taxOre?: number | null) =>
+    this.request<YearEnd>("GET", `/companies/${cid}/year-end/${year}${taxOre != null ? `?tax_ore=${taxOre}` : ""}`);
+  postDepreciation = (cid: string, year: number, contentHash: string) =>
+    this.request<Depreciation>("POST", `/companies/${cid}/year-end/${year}/depreciation`, { content_hash: contentHash, confirm: true });
+  closeYear = (cid: string, year: number, contentHash: string | null, taxOre: number | null) =>
+    this.request<YearEnd>("POST", `/companies/${cid}/year-end/${year}/close`,
+      { content_hash: contentHash, tax_ore: taxOre, confirm: true });
+  yearSpecificationCsv = (cid: string, year: number) =>
+    this.download(`/companies/${cid}/year-end/${year}/specification?format=csv`);
   inventory = (cid: string, asOf?: string) =>
     this.request<Inventory>("GET", `/companies/${cid}/inventory${asOf ? `?as_of=${asOf}` : ""}`);
   stockMovements = (cid: string, productId: string) =>

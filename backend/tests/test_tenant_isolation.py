@@ -35,12 +35,15 @@ def test_other_user_gets_404_on_every_company_route(client, app_db, user):
         "customer_id": cust["id"], "issue_date": "2026-03-01",
         "lines": [{"description": "Arbeid", "quantity_milli": 1000, "unit_price_ore": 100_000, "vat_code": "3"}],
     }).json()["invoice"]
+    asset = client.post(f"/companies/{victim}/fixed-assets", headers=auth(user), json={
+        "name": "Bil", "account": "1230", "acquired_date": "2026-01-01", "cost_ore": 100_000,
+        "lifetime_months": 36}).json()
     real_ids = {"voucher_id": posted.id, "document_id": doc["id"], "proposal_id": uuid.uuid4(),
                 "year": 2026, "month": 3, "match_id": uuid.uuid4(), "term": 1,
                 "employee_id": uuid.uuid4(), "run_id": uuid.uuid4(), "customer_id": cust["id"],
                 "product_id": prod["id"], "invoice_id": inv["id"], "rule_id": uuid.uuid4(),
                 "user_id": uuid.uuid4(), "invitation_id": uuid.uuid4(),
-                "project_id": uuid.uuid4(), "entry_id": uuid.uuid4()}
+                "project_id": uuid.uuid4(), "entry_id": uuid.uuid4(), "asset_id": asset["id"]}
     attacker = uuid.uuid4()
     create_company(app_db, attacker)  # angriperen har et eget selskap
 

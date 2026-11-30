@@ -163,6 +163,22 @@ automatisk. Lager kom i runde 12.
 **VERIFISER med regnskapsfører:** kontovalg 1460/4090 og vektet snitt som vurderingsprinsipp (laveste verdis prinsipp
 for ukurante varer håndteres ikke automatisk).
 
+## Runde 13 (30.11.2026): fase 7, årsoppgjør
+
+| Område | Hva | Testet |
+|---|---|---|
+| Driftsmidler | Register med konto (1000–1299), kjøpsdato, kostpris, levetid, restverdi og saldogruppe (a–j). Salg eller utrangering stopper avskrivningen fra den datoen | 2 tester |
+| Avskrivninger | Lineært per måned fra kjøpsmåneden, til restverdi. Bokføres 6000 mot eiendelskontoen med to klikk; datert 31.12 for avsluttede år og siste dag i inneværende måned ellers. Dobbeltklikk gir ikke dobbel føring | 2 tester |
+| Sjekkliste | Blokkerer: bilag til kontroll, ikke bokførte avskrivninger, manglende MVA-oppgjør. Varsler: uavstemt bank, lagerverdi som avviker | 2 tester |
+| Årsavslutning | AS: betalbar skatt (forslag 22 %, kan endres) 8300 mot 2500. Årsresultat disponeres 8960 mot 2050. Alle perioder i året låses for godt, og neste år åpnes. Kan bare gjøres etter 31.12 | 2 tester |
+| Skattegrunnlag | Saldo per konto ved årets slutt som CSV, til næringsspesifikasjonen | 1 test |
+| Frontend | Årsoppgjør-side (driftsmidler, avskrivninger, sjekkliste, resultat og avslutning, CSV) i menyen og fra Rapporter | `tsc`, vitest (30), bygg, klikket gjennom i nettleser |
+
+**Migrasjon 0012** må kjøres i Supabase før merge.
+**VERIFISER med regnskapsfører:** skatteanslaget (22 % av resultatet, uten forskjeller mellom regnskap og skatt),
+kontovalg 8960/2050 og hvordan kontoene knyttes til postene i næringsspesifikasjonen (grupperingskoder mangler).
+Gevinst eller tap ved salg av driftsmiddel føres som manuelt bilag. Saldoavskrivning for skatt beregnes ikke.
+
 ## Gjenstår (neste runder)
 
 - **Fase 0 (eier):** rotere lekket legitimasjon, deaktivere n8n-webhooken, regnskapsfører starter
