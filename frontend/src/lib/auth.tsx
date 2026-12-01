@@ -59,7 +59,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data } = await sb().auth.getSession();
     if (!data.session) return setState({ status: "signed_out" });
     const aal = await sb().auth.mfa.getAuthenticatorAssuranceLevel();
-    if (aal.data?.currentLevel === "aal2") {
+    // Demokontoen for appbutikkenes gjennomgang har unntak fra tofaktor (app_metadata settes bare av oss).
+    if (aal.data?.currentLevel === "aal2" || data.session.user.app_metadata?.mfa_exempt === true) {
       return setState({ status: "ready", email: data.session.user.email ?? null });
     }
     const factors = await sb().auth.mfa.listFactors();

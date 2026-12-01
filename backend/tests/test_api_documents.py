@@ -19,6 +19,16 @@ def test_requires_mfa(client, user):
     assert r.status_code == 403 and r.json()["detail"]["error"] == "mfa_required"
 
 
+def test_mfa_exempt_demo_account(client, user):
+    # Demokontoen for appbutikkenes gjennomgang har app_metadata.mfa_exempt=true (satt av oss i Supabase).
+    r = client.get("/companies", headers=auth(user, aal="aal1", app_metadata={"mfa_exempt": True}))
+    assert r.status_code == 200, r.text
+    # Bare ekte true teller, og user_metadata (som brukeren kan endre selv) gir ikke unntak.
+    for meta in ({"mfa_exempt": "true"}, {"mfa_exempt": False}, {}):
+        r = client.get("/companies", headers=auth(user, aal="aal1", app_metadata=meta))
+        assert r.status_code == 403
+
+
 def test_create_company_makes_owner_with_chart_and_periods(client, user):
     r = client.post("/companies", json={"orgnr": "923 609 016", "name": "Ola Taxi", "accepted_terms": TERMS},
                     headers=auth(user))

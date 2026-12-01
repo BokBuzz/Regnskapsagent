@@ -42,7 +42,7 @@ def get_principal(
         principal = services.verifier.verify(authorization[7:].strip())
     except AuthError as exc:
         raise HTTPException(401, detail={"error": "unauthenticated", "message": str(exc)}) from exc
-    if services.settings.require_mfa and not principal.has_mfa:
+    if services.settings.require_mfa and not principal.has_mfa and not principal.mfa_exempt:
         raise HTTPException(403, detail={"error": "mfa_required", "message": "Tofaktorinnlogging kreves"})
     return principal
 

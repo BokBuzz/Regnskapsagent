@@ -98,14 +98,17 @@ def client(settings, app_db, storage) -> TestClient:
     return TestClient(app)
 
 
-def token_for(user_id: uuid.UUID, aal: str = "aal2") -> str:
+def token_for(user_id: uuid.UUID, aal: str = "aal2", app_metadata: dict | None = None) -> str:
     now = int(time.time())
-    return jwt.encode({"sub": str(user_id), "aud": "authenticated", "aal": aal, "iat": now,
-                       "exp": now + 3600, "role": "authenticated"}, JWT_SECRET, algorithm="HS256")
+    claims = {"sub": str(user_id), "aud": "authenticated", "aal": aal, "iat": now,
+              "exp": now + 3600, "role": "authenticated"}
+    if app_metadata is not None:
+        claims["app_metadata"] = app_metadata
+    return jwt.encode(claims, JWT_SECRET, algorithm="HS256")
 
 
-def auth(user_id: uuid.UUID, aal: str = "aal2") -> dict[str, str]:
-    return {"authorization": f"Bearer {token_for(user_id, aal)}"}
+def auth(user_id: uuid.UUID, aal: str = "aal2", app_metadata: dict | None = None) -> dict[str, str]:
+    return {"authorization": f"Bearer {token_for(user_id, aal, app_metadata)}"}
 
 
 def create_company(db: Database, user: uuid.UUID, year: int | None = None, *, org_form: str = "ENK",

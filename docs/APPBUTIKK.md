@@ -334,7 +334,10 @@ Ikke samlet inn: posisjon, kontakter, helse, nettleserhistorikk, søk, kjøp, di
 
 - Lag en egen demokonto med et testselskap og noen bilag. Gi e-post og passord i «App Review Information»
   (Apple) og «App access» (Google).
-- Har demokontoen tofaktor (TOTP), må den slås av for denne kontoen, ellers kommer de ikke inn.
+- Demokontoen er unntatt fra tofaktor (TOTP) med `app_metadata.mfa_exempt = true` i Supabase. Bare vi kan sette
+  det (brukeren kan ikke endre `app_metadata`), og det skal bare brukes for demokontoen. Sett det i SQL Editor:
+  `update auth.users set raw_app_meta_data = raw_app_meta_data || '{"mfa_exempt": true}' where email = 'demo@bokbuzz.no';`
+  Ta det bort igjen med `raw_app_meta_data - 'mfa_exempt'`. Passordet står aldri i repoet.
 - Skriv i merknaden: «Ta bilde av en kvittering under Nytt bilag. Bilaget leses av KI og havner under Til kontroll.
   Kontoen kan slettes under Min konto (ikonet øverst til høyre). Bokbuzz er regnskapsprogramvare for norske
   småbedrifter. Brukeren fører regnskapet selv. Appen flytter ikke penger og er ikke en finansiell tjeneste.»

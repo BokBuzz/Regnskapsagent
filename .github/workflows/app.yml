@@ -39,7 +39,7 @@ jobs:
           {
             echo "VITE_API_URL=${{ vars.APP_API_URL || 'https://api.bokbuzz.no' }}"
             echo "VITE_SUPABASE_URL=${{ vars.APP_SUPABASE_URL || 'https://ihmjkupqpgixmnguixds.supabase.co' }}"
-            echo "VITE_SUPABASE_ANON_KEY=${{ vars.APP_SUPABASE_ANON_KEY || 'mangler' }}"
+            echo "VITE_SUPABASE_ANON_KEY=${{ vars.APP_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlobWprdXBxcGdpeG1uZ3VpeGRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUyNzM3NzIsImV4cCI6MjExMDg0OTc3Mn0.LiF4YU1zc3JlWlL2C5rdugths6kntu1KVcCcA2vRbLU' }}"
           } > .env.app
       - run: npm run build:app
       - name: Bygg APK (debug)
