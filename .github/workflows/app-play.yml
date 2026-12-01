@@ -1,0 +1,88 @@
+name: App (Android til Google Play)
+
+# Bygger en signert Android App Bundle (.aab) for Google Play. Eier har ikke Android Studio, så dette
+# erstatter «Generate Signed App Bundle». Kjøres bare manuelt (Actions → «App (Android til Google Play)»
+# → Run workflow), så pull requests fra andre aldri får tilgang til nøkkelen.
+#
+# Krever disse hemmelighetene (Settings → Secrets and variables → Actions → Secrets):
+#   ANDROID_KEYSTORE_BASE64    Hele innholdet i upload-keystore.base64.txt (opplastingsnøkkelen, base64)
+#   ANDROID_KEYSTORE_PASSWORD  Passordet til nøkkelen (samme for keystore og nøkkel, alias «upload»)
+#
+# Resultatet (bokbuzz-<versjon>.aab) lastes opp som artefakt på kjøringen. Første gang lastes den opp for
+# hånd i Play Console (Testing → Intern testing eller Lukket testing → Opprett ny utgivelse).
+# versionCode = kjørenummeret, så hver kjøring kan lastes opp. Repoet er offentlig: nøkkelen skal
+# aldri skrives ut i loggen eller lastes opp som artefakt.
+
+on:
+  workflow_dispatch:
+    inputs:
+      versjon:
+        description: "Versjonsnavn som vises i Google Play (for eksempel 1.0)"
+        required: true
+        default: "1.0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-play
+  cancel-in-progress: false
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: npm ci
+      - name: Miljø for appen
+        run: |
+          {
+            echo "VITE_API_URL=${{ vars.APP_API_URL || 'https://api.bokbuzz.no' }}"
+            echo "VITE_SUPABASE_URL=${{ vars.APP_SUPABASE_URL || 'https://ihmjkupqpgixmnguixds.supabase.co' }}"
+            echo "VITE_SUPABASE_ANON_KEY=${{ vars.APP_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlobWprdXBxcGdpeG1uZ3VpeGRzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUyNzM3NzIsImV4cCI6MjExMDg0OTc3Mn0.LiF4YU1zc3JlWlL2C5rdugths6kntu1KVcCcA2vRbLU' }}"
+          } > .env.app
+      - run: npm run build:app
+      - name: Opplastingsnøkkel
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "Mangler hemmeligheten ANDROID_KEYSTORE_BASE64"; exit 1; }
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "Mangler hemmeligheten ANDROID_KEYSTORE_PASSWORD"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/keys/upload.jks"
+          keytool -list -keystore "$RUNNER_TEMP/keys/upload.jks" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias upload > /dev/null \
+            || { echo "Nøkkelen eller passordet stemmer ikke (alias må være «upload»)"; exit 1; }
+      - name: Bygg signert App Bundle
+        working-directory: frontend/android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/keys/upload.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BOKBUZZ_VERSION_CODE: ${{ github.run_number }}
+          BOKBUZZ_VERSION_NAME: ${{ inputs.versjon }}
+        run: |
+          ./gradlew bundleRelease --no-daemon
+          cp app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/bokbuzz-${{ inputs.versjon }}-${{ github.run_number }}.aab"
+          echo "### Klar for Google Play" >> "$GITHUB_STEP_SUMMARY"
+          echo "Versjon ${{ inputs.versjon }} (versionCode ${{ github.run_number }}). Last ned artefakten og last opp .aab-filen i Play Console." >> "$GITHUB_STEP_SUMMARY"
+      - name: Fjern nøkkelen
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bokbuzz-android-play-${{ github.run_number }}
+          path: ${{ runner.temp }}/bokbuzz-*.aab
+          retention-days: 30

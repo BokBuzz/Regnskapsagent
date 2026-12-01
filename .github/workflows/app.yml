@@ -45,6 +45,9 @@ jobs:
       - name: Bygg APK (debug)
         working-directory: frontend/android
         run: ./gradlew assembleDebug --no-daemon
+      - name: Sjekk at release-bygget (App Bundle) går gjennom, usignert
+        working-directory: frontend/android
+        run: ./gradlew bundleRelease --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: bokbuzz-android-debug

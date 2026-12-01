@@ -138,6 +138,10 @@ Ikke gjort, må eier gjøre:
 
 - Versjon: øk `versionCode` og `versionName` i `android/app/build.gradle`, og Version og Build i Xcode,
   for hver innsending.
+- **Android uten Android Studio (lagt til 1.12.2026):** Actions → «App (Android til Google Play)» → Run workflow
+  bygger en signert `.aab` (versionCode = kjørenummeret) og legger den som artefakt på kjøringen. Krever
+  hemmelighetene `ANDROID_KEYSTORE_BASE64` og `ANDROID_KEYSTORE_PASSWORD` (opplastingsnøkkel med alias `upload`).
+  Repoet er offentlig, så nøkkelen skal aldri ligge i repoet eller i en artefakt.
 - Android-signeringsnøkkelen (upload key) må tas vare på. Bruk Play App Signing, så kan den byttes om den mistes,
   og så kan appen flyttes til en organisasjonskonto senere.
 - Nye ikoner: legg nye `assets/icon-*.png` og `assets/splash*.png`, og kjør `npx @capacitor/assets generate`.
