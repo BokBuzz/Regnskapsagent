@@ -22,12 +22,12 @@ Handler = Callable[[Conn, dict], None]
 
 def enqueue(
     conn: Conn, *, kind: str, payload: dict[str, Any], company_id: UUID | None = None,
-    dedupe_key: str | None = None,
+    dedupe_key: str | None = None, max_attempts: int = 5,
 ) -> None:
     conn.execute(
-        "insert into bokbuzz.jobs (company_id, kind, payload, dedupe_key) values (%s, %s, %s, %s)"
-        " on conflict (dedupe_key) do nothing",
-        [company_id, kind, Jsonb(payload), dedupe_key],
+        "insert into bokbuzz.jobs (company_id, kind, payload, dedupe_key, max_attempts)"
+        " values (%s, %s, %s, %s, %s) on conflict (dedupe_key) do nothing",
+        [company_id, kind, Jsonb(payload), dedupe_key, max_attempts],
     )
 
 
@@ -67,15 +67,20 @@ def run_once(
             handler(conn, job)
             conn.execute("update bokbuzz.jobs set status = 'done', finished_at = now(), lease_until = null"
                          " where id = %s", [job["id"]])
-    except Exception:
+    except Exception as exc:
         err = traceback.format_exc(limit=5)
         log.exception("Jobb %s (%s) feilet", job["id"], job["kind"])
+        # Feil som gjentar seg uansett (f.eks. feil KI-oppsett) gis ikke nye forsøk.
+        permanent = bool(getattr(exc, "permanent", False))
+        if permanent:
+            err = f"{exc}\n\n{err}"
         with db.tx() as conn:
-            final = job["attempts"] >= job["max_attempts"]
+            final = permanent or job["attempts"] >= job["max_attempts"]
             conn.execute(
                 "update bokbuzz.jobs set status = %s, last_error = %s, lease_until = null,"
                 " run_after = now() + make_interval(secs => %s), finished_at = case when %s then now() end"
                 " where id = %s",
-                ["failed" if final else "queued", err[-4000:], 2 ** min(job["attempts"], 10), final, job["id"]],
+                ["failed" if final else "queued", err[:4000] if permanent else err[-4000:],
+                 2 ** min(job["attempts"], 10), final, job["id"]],
             )
     return True

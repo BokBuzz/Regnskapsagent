@@ -10,6 +10,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import jobs
+from .ai.base import AIError, ModelRouter
+from .ai.selftest import report, run_selftest
 from .bank.service import reconcile_job
 from .config import get_settings
 from .db import Database
@@ -44,6 +46,21 @@ def _start_health_server() -> None:
         threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
+def ai_selftest_job(router: ModelRouter):
+    """Kjører KI-selvtesten med arbeiderens eget oppsett. Feiler jobben, står rapporten i last_error."""
+
+    def handler(conn, job: dict) -> None:
+        results = run_selftest(router)
+        text = report(results)
+        log.info("KI-selvtest for selskap %s:\n%s", job["company_id"], text)
+        if not all(r.ok for r in results):
+            raise AIError(text, permanent=True)
+        # Rapporten vises i appen også når alt gikk bra.
+        conn.execute("update bokbuzz.jobs set last_error = %s where id = %s", [text, job["id"]])
+
+    return handler
+
+
 def main() -> None:
     global _last_tick
     logging.basicConfig(level=logging.INFO)
@@ -51,8 +68,10 @@ def main() -> None:
     db = Database(settings.database_url, settings.db_worker_role, max_size=2)
     scanner = build_scanner(settings.clamd_host, settings.clamd_port, settings.clamd_timeout_seconds,
                             settings.environment)
-    handlers = {"extract_document": extract_document_job(build_storage(settings), build_router(settings), scanner),
-                "bank_reconcile": reconcile_job()}
+    router = build_router(settings)
+    handlers = {"extract_document": extract_document_job(build_storage(settings), router, scanner),
+                "bank_reconcile": reconcile_job(),
+                "ai_selftest": ai_selftest_job(router)}
     stopping = False
 
     def stop(*_):

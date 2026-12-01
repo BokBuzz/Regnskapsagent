@@ -1,11 +1,25 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { CheckCheck, ChevronRight, Inbox, Loader2, PartyPopper, RefreshCw, X } from "lucide-react";
+import AiSelftest from "../components/AiSelftest";
 import { Amount, EmptyState, ErrorBox, Loading, Notice, PageHead, STATUS_LABEL, STATUS_TONE, StatusBadge } from "../components/ui";
-import type { BulkResult, BulkSummary, Proposal } from "../lib/api";
+import type { BulkResult, BulkSummary, DocumentRow, Proposal } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/money";
 import { useLoad } from "../lib/useLoad";
+
+/** Bilag KI-en ikke klarte å lese (siste forsøk feilet). */
+export function aiFailed(d: DocumentRow): boolean {
+  return d.status === "received" && d.scan_status !== "infected" && d.ai_status === "failed";
+}
+
+/** Bilag som fortsatt står i kø hos KI-en. */
+export function aiWaiting(d: DocumentRow): boolean {
+  return d.status === "received" && d.scan_status !== "infected" && d.ai_status !== "failed";
+}
+
+const POLL_MS = 5000;
+const SLOW_AFTER_MS = 2 * 60_000;
 
 /** Kan bokføres sammen med andre: klart forslag uten merknader eller feil. */
 export function bulkReady(p: Proposal): boolean {
@@ -31,8 +45,39 @@ export default function InboxPage() {
   );
   const ready = items.filter(bulkReady);
   const quarantined = (docs.data ?? []).filter((d) => d.scan_status === "infected");
-  const waiting = (docs.data ?? []).filter((d) => d.status === "received" && d.scan_status !== "infected").length;
+  const waiting = (docs.data ?? []).filter(aiWaiting).length;
+  const failed = (docs.data ?? []).filter(aiFailed);
   const reload = () => { void pending.reload(); void manual.reload(); void docs.reload(); };
+  const [retrying, setRetrying] = useState(false);
+
+  // Mens KI-en leser, sjekkes det jevnlig. Blir et bilag ferdig, hentes forslagene på nytt.
+  const waitingSince = useRef<number | null>(null);
+  const [slow, setSlow] = useState(false);
+  const lastWaiting = useRef(waiting);
+  useEffect(() => {
+    if (waiting < lastWaiting.current) { void pending.reload(); void manual.reload(); }
+    lastWaiting.current = waiting;
+    if (waiting === 0) { waitingSince.current = null; setSlow(false); return; }
+    waitingSince.current ??= Date.now();
+    const timer = window.setTimeout(() => {
+      setSlow(Date.now() - (waitingSince.current ?? Date.now()) > SLOW_AFTER_MS);
+      void docs.reload();
+    }, POLL_MS);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, docs.data]);
+
+  async function retryFailed() {
+    setError(null); setRetrying(true);
+    try {
+      for (const d of failed) await api.retryAi(cid, d.id);
+      void docs.reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   function toggle(id: string) {
     setSelected((s) => {
@@ -93,10 +138,25 @@ export default function InboxPage() {
           Be avsenderen sende bilaget på nytt, gjerne som bilde eller ny PDF.
         </Notice>
       )}
+      {failed.length > 0 && (
+        <Notice kind="error">
+          <strong>KI-en klarte ikke å lese {failed.length === 1 ? "ett bilag" : `${failed.length} bilag`}</strong>
+          {" "}({failed.map((d) => d.original_filename ?? "uten navn").join(", ")}).
+          {failed[0].ai_error && <div className="small" style={{ marginTop: 6, overflowWrap: "anywhere" }}>{failed[0].ai_error}</div>}
+          <div className="row" style={{ gap: 8, marginTop: 10 }}>
+            <button className="ghost" style={{ minHeight: 40 }} disabled={retrying} onClick={() => void retryFailed()}>
+              <RefreshCw size={16} /> Prøv igjen
+            </button>
+          </div>
+        </Notice>
+      )}
       {waiting > 0 && (
         <div className="alert">
           <Loader2 size={18} className="spinner" style={{ border: 0 }} />
-          <span>{waiting} bilag leses av KI-en. Trykk oppdater om litt.</span>
+          <span>
+            {waiting} bilag leses av KI-en.{" "}
+            {slow ? "Dette tar lenger tid enn vanlig. Bruk «Test KI-en» nederst for å se om KI-en svarer." : "Siden oppdateres av seg selv."}
+          </span>
         </div>
       )}
       {selecting && (
@@ -169,6 +229,7 @@ export default function InboxPage() {
           })}
         </div>
       )}
+      {(failed.length > 0 || slow || items.length === 0) && <AiSelftest cid={cid} />}
     </div>
   );
 }

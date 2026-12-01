@@ -9,6 +9,17 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 
+class AIError(RuntimeError):
+    """Feil fra KI-tjenesten. `permanent` betyr at et nytt forsøk med samme oppsett
+    gir samme feil (f.eks. ugyldig modell-ID, manglende tilgang eller ugyldig forespørsel),
+    så jobben feiler med en gang i stedet for å prøve fem ganger."""
+
+    def __init__(self, message: str, *, permanent: bool = False, status: int | None = None) -> None:
+        super().__init__(message)
+        self.permanent = permanent
+        self.status = status
+
+
 @dataclass(frozen=True)
 class ModelRequest:
     system: str

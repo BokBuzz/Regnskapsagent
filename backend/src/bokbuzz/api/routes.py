@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 
-from .. import audit, brreg, overview, terms
+from .. import audit, brreg, jobs, overview, terms
 from ..bank import service as bank
 from ..compliance import opening_balance, saft, vat_settlement
 from ..documents import service as documents
@@ -212,9 +212,56 @@ def list_documents(ctx: CompanyDep, services: ServicesDep,
                    status: Annotated[str | None, Query()] = None) -> list[dict]:
     with services.db.tx(ctx.user_id) as conn:
         return conn.execute(
-            "select * from bokbuzz.documents where company_id = %s and (%s::text is null or status = %s)"
-            " order by created_at desc limit 500", [ctx.company_id, status, status]
+            "select d.*, j.status as ai_status, j.attempts as ai_attempts,"
+            " split_part(j.last_error, E'\\n', 1) as ai_error"
+            " from bokbuzz.documents d left join lateral ("
+            "   select status, attempts, last_error from bokbuzz.jobs"
+            "   where company_id = d.company_id and kind = 'extract_document'"
+            "     and payload->>'document_id' = d.id::text order by id desc limit 1) j on true"
+            " where d.company_id = %s and (%s::text is null or d.status = %s)"
+            " order by d.created_at desc limit 500", [ctx.company_id, status, status]
         ).fetchall()
+
+
+@router.post("/companies/{company_id}/documents/{document_id}/retry-ai", status_code=202)
+def retry_ai(document_id: UUID, ctx: CompanyDep, services: ServicesDep) -> dict:
+    """Ber KI-en lese et bilag på nytt når forrige forsøk feilet (f.eks. etter rettet KI-oppsett)."""
+    with services.db.tx(ctx.user_id) as conn:
+        doc = conn.execute("select status, scan_status from bokbuzz.documents where company_id = %s and id = %s",
+                           [ctx.company_id, document_id]).fetchone()
+        if doc is None:
+            raise NotFound("Dokumentet finnes ikke")
+        if doc["status"] != "received" or doc["scan_status"] == "infected":
+            raise ValidationFailed("Bilaget er allerede lest av KI-en eller stoppet av virusskanningen")
+        busy = conn.execute(
+            "select 1 from bokbuzz.jobs where company_id = %s and kind = 'extract_document'"
+            " and payload->>'document_id' = %s and status in ('queued', 'running')",
+            [ctx.company_id, str(document_id)]).fetchone()
+        if not busy:
+            jobs.enqueue(conn, kind="extract_document", company_id=ctx.company_id,
+                         payload={"document_id": str(document_id)},
+                         dedupe_key=f"extract:{document_id}:{uuid4()}")
+            audit.record(conn, company_id=ctx.company_id, actor=ctx.user_id, event_type="document.ai_retry",
+                         entity_type="document", entity_id=document_id, payload={})
+    return {"queued": True}
+
+
+@router.post("/companies/{company_id}/ai-selftest", status_code=202)
+def start_ai_selftest(ctx: CompanyDep, services: ServicesDep) -> dict:
+    """Sender et oppdiktet bilag (ingen kundedata) gjennom KI-en via arbeideren."""
+    with services.db.tx(ctx.user_id) as conn:
+        jobs.enqueue(conn, kind="ai_selftest", company_id=ctx.company_id, payload={},
+                     dedupe_key=f"ai_selftest:{uuid4()}", max_attempts=1)
+    return {"queued": True}
+
+
+@router.get("/companies/{company_id}/ai-selftest")
+def get_ai_selftest(ctx: CompanyDep, services: ServicesDep) -> dict | None:
+    with services.db.tx(ctx.user_id) as conn:
+        return conn.execute(
+            "select status, created_at, finished_at, last_error as report from bokbuzz.jobs"
+            " where company_id = %s and kind = 'ai_selftest' order by id desc limit 1",
+            [ctx.company_id]).fetchone()
 
 
 @router.get("/companies/{company_id}/documents/{document_id}")

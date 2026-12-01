@@ -97,8 +97,9 @@ gcloud auth application-default login
 BOKBUZZ_AI_PROVIDER=vertex BOKBUZZ_GCP_PROJECT=$PROJECT python -m bokbuzz.ai.smoke
 ```
 
-Kommandoen sender en oppdiktet kvittering (ingen kundedata) til begge modellene og viser svar, tokenbruk og
-kostnad. Får du «model not found», finn riktige modell-ID-er i Vertex AI Model Garden og sett
+Kommandoen sender en oppdiktet kvittering (ingen kundedata), som tekst og som PDF, til begge modellene og viser
+svar, tokenbruk og kostnad. Når appen kjører, gjør knappen **Test KI-en** nederst i innboksen («Til kontroll») det
+samme via arbeideren i Cloud Run, med dens egen tjenestekonto, og viser resultatet i appen. Får du «model not found», finn riktige modell-ID-er i Vertex AI Model Garden og sett
 `model_default` / `model_escalation` i `terraform.tfvars` og `BOKBUZZ_MODEL_DEFAULT` /
 `BOKBUZZ_MODEL_ESCALATION` lokalt, og oppdater `model_prices` i `backend/src/bokbuzz/config.py`.
 
