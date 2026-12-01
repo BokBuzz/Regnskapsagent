@@ -61,6 +61,17 @@ export interface DocumentRow {
   scan_status: string;
   scan_signature: string | null;
   created_at: string;
+  /** Siste KI-jobb for bilaget: queued, running, done eller failed. */
+  ai_status?: string | null;
+  /** Første linje av feilen når KI-en ikke klarte å lese bilaget. */
+  ai_error?: string | null;
+}
+
+export interface AiSelftest {
+  status: "queued" | "running" | "done" | "failed";
+  created_at: string;
+  finished_at: string | null;
+  report: string | null;
 }
 
 export interface BankTransaction {
@@ -832,6 +843,10 @@ export class Api {
     return this.request<DocumentRow & { duplicate: boolean }>("POST", `/companies/${cid}/documents`, undefined, form);
   };
   documents = (cid: string) => this.request<DocumentRow[]>("GET", `/companies/${cid}/documents`);
+  retryAi = (cid: string, documentId: string) =>
+    this.request<{ queued: boolean }>("POST", `/companies/${cid}/documents/${documentId}/retry-ai`);
+  startAiSelftest = (cid: string) => this.request<{ queued: boolean }>("POST", `/companies/${cid}/ai-selftest`);
+  aiSelftest = (cid: string) => this.request<AiSelftest | null>("GET", `/companies/${cid}/ai-selftest`);
 
   async download(path: string): Promise<Blob> {
     const token = await this.token();

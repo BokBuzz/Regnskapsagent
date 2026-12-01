@@ -85,7 +85,12 @@ def test_vertex_adapter_builds_eu_request_without_api_key(monkeypatch):
     assert captured["client"]["http_options"].timeout == 30_000
     cfg = captured["config"]
     assert cfg.temperature == 0 and cfg.response_mime_type == "application/json"
-    assert cfg.response_json_schema["title"] == "Extraction"
+    # Skjemaet er forenklet til det Gemini godtar: ingen $defs/$ref, pattern eller anyOf-null.
+    schema = cfg.response_schema
+    dumped = schema.model_dump(exclude_none=True)
+    assert "defs" not in str(dumped) and "pattern" not in str(dumped) and "ref" not in dumped
+    assert schema.properties["supplier_name"].nullable is True
+    assert schema.properties["lines"].items.properties["account"].type.value == "STRING"
     assert resp.usage == {"input_tokens": 10, "output_tokens": 7}
 
 
