@@ -17,6 +17,9 @@ class Principal:
     user_id: UUID
     aal: str
     email: str | None = None
+    # Unntak fra tofaktor, satt av oss i Supabase (app_metadata.mfa_exempt). Brukeren kan ikke endre
+    # app_metadata selv. Brukes bare for demokontoen til appbutikkenes gjennomgang.
+    mfa_exempt: bool = False
 
     @property
     def has_mfa(self) -> bool:
@@ -47,7 +50,9 @@ class TokenVerifier:
                 key = self._jwks.get_signing_key_from_jwt(token)
                 claims = jwt.decode(token, key.key, algorithms=["RS256", "ES256"],
                                     audience=self.settings.jwt_audience)
+            app_meta = claims.get("app_metadata") or {}
             return Principal(user_id=UUID(claims["sub"]), aal=claims.get("aal", "aal1"),
-                             email=claims.get("email"))
+                             email=claims.get("email"),
+                             mfa_exempt=isinstance(app_meta, dict) and app_meta.get("mfa_exempt") is True)
         except (jwt.PyJWTError, KeyError, ValueError) as exc:
             raise AuthError("Ugyldig innlogging") from exc
