@@ -21,6 +21,7 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 
 from .. import audit
+from .. import reversal as reversals
 from ..bank import service as bank
 from ..db import Conn
 from ..errors import Conflict, DomainError, Forbidden, NotFound, ValidationFailed
@@ -33,7 +34,6 @@ from ..ledger.service import (
     load_voucher,
     post_voucher,
     require_role,
-    reverse_voucher,
     rules_version,
 )
 from ..proposals import vendor_rules
@@ -261,8 +261,8 @@ def correct_voucher(conn: Conn, *, company_id: UUID, actor: UUID, voucher_id: UU
                        code="no_document")
     old = conn.execute("select * from bokbuzz.proposals where company_id = %s and voucher_id = %s",
                        [company_id, voucher_id]).fetchone()
-    reversal = reverse_voucher(conn, company_id=company_id, actor=actor, voucher_id=voucher_id,
-                               reason=f"Korrigering: {reason}"[:500], voucher_date=reversal_date)
+    reversal = reversals.reverse(conn, company_id=company_id, actor=actor, voucher_id=voucher_id,
+                                 reason=f"Korrigering: {reason}"[:500], voucher_date=reversal_date)
     draft = draft_from_voucher(original)
     row = conn.execute(
         "insert into bokbuzz.proposals (company_id, document_id, status, model, prompt_version, rules_version,"

@@ -14,6 +14,7 @@ from datetime import date
 from uuid import UUID
 
 from .db import Conn
+from .invoicing.service import PAYMENT_ACTIVE
 from .vat.return_draft import Term
 
 # Disponible bankkontoer: kontanter og bank, men ikke skattetrekkskontoen (1950).
@@ -142,7 +143,7 @@ def compute(conn: Conn, company_id: UUID, on: date) -> dict:
         "select count(*) filter (where i.due_date < %s)::int as overdue,"
         " coalesce(sum(i.gross_ore - i.paid), 0)::bigint as outstanding from ("
         "  select i.*, coalesce((select sum(p.amount_ore) from bokbuzz.invoice_payments p"
-        "   where p.invoice_id = i.id), 0) as paid from bokbuzz.invoices i"
+        f"   where p.invoice_id = i.id and {PAYMENT_ACTIVE}), 0) as paid from bokbuzz.invoices i"
         "  where i.company_id = %s and i.status = 'issued' and i.kind = 'invoice'"
         "  and not exists (select 1 from bokbuzz.invoices k where k.credits_invoice_id = i.id"
         "                  and k.status = 'issued')) i where i.paid < i.gross_ore",
