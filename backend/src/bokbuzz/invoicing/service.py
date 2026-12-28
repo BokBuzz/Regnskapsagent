@@ -101,6 +101,10 @@ CUSTOMER_FIELDS = ["name", "orgnr", "email", "address_line", "postcode", "city"]
 PRODUCT_FIELDS = ["name", "unit", "unit_price_ore", "vat_code", "account", "active", "stock_item", "cost_price_ore"]
 
 
+# En innbetaling teller bare så lenge bilaget ikke er reversert.
+PAYMENT_ACTIVE = "not exists (select 1 from bokbuzz.vouchers r where r.reverses_voucher_id = p.voucher_id)"
+
+
 def list_customers(conn: Conn, company_id: UUID, actor: UUID) -> list[dict]:
     require_role(conn, company_id, actor, READ_ROLES)
     return conn.execute(
@@ -108,7 +112,7 @@ def list_customers(conn: Conn, company_id: UUID, actor: UUID) -> list[dict]:
         " coalesce((select sum(i.gross_ore) from bokbuzz.invoices i where i.customer_id = c.id"
         "   and i.status = 'issued'), 0)::bigint"
         " - coalesce((select sum(p.amount_ore) from bokbuzz.invoice_payments p join bokbuzz.invoices i"
-        "   on i.id = p.invoice_id where i.customer_id = c.id), 0)::bigint as balance_ore"
+        f"   on i.id = p.invoice_id where i.customer_id = c.id and {PAYMENT_ACTIVE}), 0)::bigint as balance_ore"
         " from bokbuzz.customers c where c.company_id = %s order by c.name", [company_id]).fetchall()
 
 
@@ -309,8 +313,8 @@ def _voucher_draft(inv: dict, lines: list[dict], customer: dict, gross: int) -> 
 
 
 def _paid(conn: Conn, invoice_id: UUID) -> int:
-    return conn.execute("select coalesce(sum(amount_ore), 0)::bigint as s from bokbuzz.invoice_payments"
-                        " where invoice_id = %s", [invoice_id]).fetchone()["s"]
+    return conn.execute("select coalesce(sum(p.amount_ore), 0)::bigint as s from bokbuzz.invoice_payments p"
+                        f" where p.invoice_id = %s and {PAYMENT_ACTIVE}", [invoice_id]).fetchone()["s"]
 
 
 def derived_status(inv: dict, paid_ore: int, credited: bool, today: date) -> str:
@@ -359,7 +363,8 @@ def summary(conn: Conn, company_id: UUID, invoice_id: UUID) -> dict:
     credit = conn.execute("select id, number from bokbuzz.invoices where credits_invoice_id = %s and status = 'issued'",
                           [invoice_id]).fetchone()
     payments = conn.execute(
-        "select p.*, v.series, v.number as voucher_number, v.year from bokbuzz.invoice_payments p"
+        "select p.*, v.series, v.number as voucher_number, v.year,"
+        f" not {PAYMENT_ACTIVE} as reversed from bokbuzz.invoice_payments p"
         " join bokbuzz.vouchers v on v.id = p.voucher_id where p.invoice_id = %s order by p.paid_date",
         [invoice_id]).fetchall()
     original = None
@@ -400,7 +405,8 @@ def list_invoices(conn: Conn, company_id: UUID, actor: UUID) -> list[dict]:
     require_role(conn, company_id, actor, READ_ROLES)
     rows = conn.execute(
         "select i.*, c.name as customer_name, c.customer_no,"
-        " coalesce((select sum(p.amount_ore) from bokbuzz.invoice_payments p where p.invoice_id = i.id), 0)::bigint"
+        " coalesce((select sum(p.amount_ore) from bokbuzz.invoice_payments p where p.invoice_id = i.id"
+        f"   and {PAYMENT_ACTIVE}), 0)::bigint"
         "   as paid_ore,"
         " exists (select 1 from bokbuzz.invoices k where k.credits_invoice_id = i.id and k.status = 'issued')"
         "   as credited,"

@@ -357,6 +357,8 @@ export interface Voucher {
   document_id: string | null;
   reverses_voucher_id: string | null;
   lines?: PostingLine[];
+  /** Fakturaen eller kreditnotaen bilaget hører til. Slike bilag kan ikke reverseres direkte. */
+  invoice?: { kind: "invoice" | "credit_note"; id: string; number: number } | null;
 }
 
 export interface Account {
@@ -444,7 +446,7 @@ export interface PayrollRun {
   year: number;
   month: number;
   pay_date: string;
-  status: "draft" | "approved" | "cancelled";
+  status: "draft" | "approved" | "cancelled" | "reversed";
   aga_zone: string;
   aga_rate_bp: number;
   holiday_rate_bp: number;
@@ -738,7 +740,7 @@ export interface InvoiceSummary {
     vat_by_rate: { vat_code: string | null; rate_bp: number; base_ore: number; vat_ore: number }[] };
   paid_ore: number;
   outstanding_ore: number;
-  payments: { id: string; amount_ore: number; paid_date: string; method: "bank_kid" | "manual"; series: string;
+  payments: { id: string; reversed: boolean; amount_ore: number; paid_date: string; method: "bank_kid" | "manual"; series: string;
     voucher_number: number; year: number }[];
   credit_note: { id: string; number: number } | null;
   credits: { id: string; number: number } | null;

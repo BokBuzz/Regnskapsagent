@@ -6,7 +6,7 @@ import type { PayrollLine, PayrollSummary } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDate, formatOre, parseKroner } from "../lib/money";
 import { useLoad } from "../lib/useLoad";
-import { MONTHS, saveBlob } from "./PayrollPage";
+import { MONTHS, RUN_STATUS, saveBlob } from "./PayrollPage";
 
 /**
  * Én lønnskjøring. Utkastet kan endres (timer, tillegg, manuelt trekk). Godkjenning skjer i to steg:
@@ -45,7 +45,7 @@ export default function PayrollRunPage() {
     <div className="stack">
       <Link to=".." relative="path" className="muted row" style={{ gap: 6 }}><ArrowLeft size={16} /> Lønn</Link>
       <PageHead eyebrow={`Utbetales ${formatDate(run.pay_date)}`} title={<>Lønn <em>{label}</em></>}
-        action={<StatusBadge tone={draft ? "neutral" : "ok"}>{draft ? "Utkast" : "Bokført"}</StatusBadge>} />
+        action={<StatusBadge tone={run.status === "approved" ? "ok" : "neutral"}>{RUN_STATUS[run.status]}</StatusBadge>} />
 
       <div className="tiles">
         <div className="tile wide">
@@ -126,7 +126,15 @@ export default function PayrollRunPage() {
         </section>
       )}
 
-      {!draft && (
+      {run.status === "reversed" && (
+        <Notice kind="warn">
+          Lønnsbilaget er reversert, så denne kjøringen teller ikke lenger. Lag en ny kjøring for {label}. Er lønnen
+          allerede utbetalt fra denne kjøringen, må du ikke betale hele beløpet på nytt: send bare differansen.{" "}
+          {run.voucher_id && <Link to={`/c/${cid}/bilag/${run.voucher_id}`}>Se det reverserte bilaget</Link>}
+        </Notice>
+      )}
+
+      {run.status === "approved" && (
         <section className="card stack">
           <h2>Neste steg</h2>
           <button className="primary block" disabled={busy} onClick={() => act(async () =>

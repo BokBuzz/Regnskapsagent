@@ -237,6 +237,16 @@ og at beløpene stemmer med skattemeldingen før kunden sender den. Bokbuzz send
 **Migrasjon 0016** må kjøres i Supabase før merge. Innloggingen slettes av Bokbuzz med
 `python -m bokbuzz.admin process-deletions` (se OPPSETT). Sjekkliste for innsending: `docs/APPBUTIKK.md`.
 
+## Runde 18 (28.12.2026): reversering følger med til faktura, MVA-oppgjør og lønn
+
+| Område | Hva | Testet |
+|---|---|---|
+| Faktura | Bilaget til en faktura eller kreditnota kan ikke reverseres direkte, bare krediteres (før kunne salget trekkes tilbake to ganger). Reverseres en innbetaling, blir fakturaen utestående igjen | 3 tester |
+| MVA-oppgjør | Et reversert oppgjør teller ikke, og et nytt kan bokføres. Så lenge oppgjøret står, avvises nye bilag med MVA i terminen | 3 tester |
+| Lønn | Reverseres lønnsbilaget, får kjøringen status «Reversert», og måneden kan kjøres på nytt | 2 tester |
+
+**Migrasjon 0017** må kjøres i Supabase før merge.
+
 ## Gjenstår (neste runder)
 
 - **Fase 0 (eier):** rotere lekket legitimasjon, deaktivere n8n-webhooken, regnskapsfører starter

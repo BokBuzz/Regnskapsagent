@@ -8,6 +8,7 @@ import { useAuth } from "../lib/auth";
 import { formatDate, formatOre, parseKroner } from "../lib/money";
 import { useLoad } from "../lib/useLoad";
 
+export const RUN_STATUS = { draft: "Utkast", approved: "Bokført", cancelled: "Forkastet", reversed: "Reversert" } as const;
 export const MONTHS = ["januar", "februar", "mars", "april", "mai", "juni", "juli", "august", "september",
   "oktober", "november", "desember"];
 const ZONES = ["1", "1a", "2", "3", "4", "4a", "5"];
@@ -69,7 +70,7 @@ export default function PayrollPage() {
                       </td>
                       <td className="right">
                         <StatusBadge tone={r.status === "approved" ? "ok" : "neutral"}>
-                          {r.status === "approved" ? "Bokført" : "Utkast"}</StatusBadge>
+                          {RUN_STATUS[r.status]}</StatusBadge>
                         <div><Amount ore={r.gross_ore ?? 0} /></div>
                       </td>
                     </tr>

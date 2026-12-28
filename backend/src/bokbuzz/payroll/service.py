@@ -301,6 +301,17 @@ def approve_run(conn: Conn, *, company_id: UUID, actor: UUID, run_id: UUID, cont
     return {"run": row, "voucher": voucher.model_dump(mode="json")}
 
 
+def mark_reversed(conn: Conn, *, company_id: UUID, actor: UUID, voucher_id: UUID, reversal_id: UUID) -> None:
+    """Lønnsbilaget er reversert: kjøringen teller ikke lenger, og måneden kan kjøres på nytt."""
+    row = conn.execute(
+        "update bokbuzz.payroll_runs set status = 'reversed' where company_id = %s and voucher_id = %s"
+        " and status = 'approved' returning id", [company_id, voucher_id]).fetchone()
+    if row:
+        audit.record(conn, company_id=company_id, actor=actor, event_type="payroll.run_reversed",
+                     entity_type="payroll_run", entity_id=row["id"],
+                     payload={"voucher_id": str(voucher_id), "reversal_id": str(reversal_id)})
+
+
 def cancel_run(conn: Conn, *, company_id: UUID, actor: UUID, run_id: UUID) -> dict:
     require_role(conn, company_id, actor, PAYROLL_ROLES)
     run = _run(conn, company_id, run_id, lock=True)

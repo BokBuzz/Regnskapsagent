@@ -27,6 +27,7 @@ POSTING_ROLES = frozenset({"owner", "accountant"})
 DEFAULT_SERIES = "B"
 REVERSAL_SERIES = "R"
 OPENING_SERIES = "IB"  # inngående balanse
+NO_VAT_CODE = "0"
 ALLOWED_SERIES = frozenset({DEFAULT_SERIES, OPENING_SERIES})
 VAT_TOLERANCE_ORE = 1  # avvik per linje mellom oppgitt og beregnet MVA (verifiser med regnskapsfører)
 
@@ -216,6 +217,8 @@ def post_voucher(
         description, reverses = request.description, None
     voucher_date = request.voucher_date
     _require_open_period(conn, company_id, voucher_date)
+    if any(ln.vat_code not in (None, NO_VAT_CODE) for ln in lines):
+        _require_unsettled_vat_term(conn, company_id, voucher_date)
 
     # 7. Bilagsnummer fra låst teller (ruller tilbake sammen med transaksjonen, så ingen hull)
     year = voucher_date.year
@@ -267,6 +270,34 @@ def _require_open_period(conn: Conn, company_id: UUID, on: date) -> None:
     ).fetchone()
     if not row or row["status"] != "open":
         raise Conflict(f"Perioden {on.year}-{on.month:02d} er ikke åpen", code="period_closed")
+
+
+def vat_settlement_key(year: int, term: int) -> str:
+    return f"vat_settlement:{year}:{term}"
+
+
+def vat_settlement_voucher(conn: Conn, company_id: UUID, year: int, term: int) -> dict | None:
+    """Gjeldende MVA-oppgjør for terminen. Et reversert oppgjør teller ikke."""
+    key = vat_settlement_key(year, term)
+    return conn.execute(
+        "select v.id, v.series, v.number, v.year, v.voucher_date from bokbuzz.vouchers v where v.company_id = %s"
+        " and (v.idempotency_key = %s or starts_with(v.idempotency_key, %s))"
+        " and not exists (select 1 from bokbuzz.vouchers r where r.reverses_voucher_id = v.id)",
+        [company_id, key, key + ":"]).fetchone()
+
+
+def _require_unsettled_vat_term(conn: Conn, company_id: UUID, on: date) -> None:
+    """Når MVA-en for terminen er gjort opp, kan ikke nye bilag endre den. Delt lås mot
+    vat_settlement.post, så et bilag ikke kan snike seg inn mens oppgjøret bokføres."""
+    conn.execute("select pg_advisory_xact_lock_shared(hashtextextended(%s, 0))", [f"vat_term:{company_id}"])
+    company = conn.execute("select vat_term from bokbuzz.companies where id = %s", [company_id]).fetchone()
+    term = 1 if company["vat_term"] == "annual" else (on.month + 1) // 2
+    settled = vat_settlement_voucher(conn, company_id, on.year, term)
+    if settled:
+        raise Conflict(
+            f"MVA-terminen {on.strftime('%d.%m.%Y')} hører til, er gjort opp (bilag {settled['series']}"
+            f"{settled['number']}/{settled['year']}). Bruk en senere dato, eller reverser MVA-oppgjøret først.",
+            code="vat_term_settled")
 
 
 def _active_voucher_for_document(conn: Conn, company_id: UUID, document_id: UUID) -> UUID | None:

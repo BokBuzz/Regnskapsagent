@@ -2,8 +2,10 @@
 fra 2700/2710 til oppgjørskontoen 2740. Saldoen på 2740 er da det som skal betales
 (kredit) eller kommer til gode (debet), og stemmer med MVA-meldingen.
 
-Bilaget føres én gang per termin (idempotensnøkkel), datert siste dag i terminen,
-etter at brukeren har sett beløpene og bekreftet."""
+Terminen har høyst ett gjeldende oppgjør, datert siste dag i terminen, bokført etter at
+brukeren har sett beløpene og bekreftet. Så lenge det står, kan ikke nye bilag endre terminens
+MVA (se ledger._require_unsettled_vat_term). Reverseres oppgjøret, åpnes terminen, og et nytt
+oppgjør kan bokføres."""
 
 from __future__ import annotations
 
@@ -18,10 +20,6 @@ from ..ledger.money import oslo_today
 from ..vat.return_draft import term_for
 
 SETTLEMENT_ACCOUNT = "2740"
-
-
-def _key(year: int, term: int) -> str:
-    return f"vat_settlement:{year}:{term}"
 
 
 def _company(conn: Conn, company_id: UUID) -> dict:
@@ -56,9 +54,7 @@ def get(conn: Conn, company_id: UUID, actor: UUID, year: int, term: int) -> dict
     ledger.require_role(conn, company_id, actor, frozenset({"owner", "accountant", "reader", "auditor"}))
     draft, info = build(conn, company_id, year, term)
     t = info["term"]
-    posted = conn.execute(
-        "select id, series, number, year, voucher_date from bokbuzz.vouchers where company_id = %s"
-        " and idempotency_key = %s", [company_id, _key(year, term)]).fetchone()
+    posted = ledger.vat_settlement_voucher(conn, company_id, year, term)
     if posted:
         status = "posted"
     elif oslo_today() <= t.end:
@@ -83,7 +79,7 @@ def post(conn: Conn, company_id: UUID, actor: UUID, year: int, term: int, seen_h
     if not confirm:
         raise ValidationFailed("Bekreft MVA-oppgjøret", code="confirm_required")
     ledger.require_role(conn, company_id, actor, ledger.POSTING_ROLES)
-    conn.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"{_key(year, term)}:{company_id}"])
+    conn.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"vat_term:{company_id}"])
     current = get(conn, company_id, actor, year, term)
     if current["status"] == "posted":
         raise Conflict("MVA-oppgjøret for terminen er allerede bokført", code="settlement_exists")
@@ -96,8 +92,13 @@ def post(conn: Conn, company_id: UUID, actor: UUID, year: int, term: int, seen_h
     if content_hash(draft) != seen_hash:
         raise Conflict("Beløpene er endret siden du så dem. Kontroller på nytt.", code="content_changed")
     approval = ledger.create_approval(conn, company_id=company_id, actor=actor, kind="manual", request=draft)
+    key = ledger.vat_settlement_key(year, term)
+    earlier = conn.execute(
+        "select count(*)::int as n from bokbuzz.vouchers where company_id = %s"
+        " and (idempotency_key = %s or starts_with(idempotency_key, %s))",
+        [company_id, key, key + ":"]).fetchone()["n"]
     v = ledger.post_voucher(conn, company_id=company_id, actor=actor, request=draft, approval_id=approval,
-                            idempotency_key=_key(year, term))
+                            idempotency_key=f"{key}:{earlier + 1}" if earlier else key)
     audit.record(conn, company_id=company_id, actor=actor, event_type="vat_settlement.posted",
                  entity_type="voucher", entity_id=v.id, payload={"year": year, "term": term})
     return get(conn, company_id, actor, year, term)

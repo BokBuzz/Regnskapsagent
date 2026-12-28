@@ -119,6 +119,11 @@ def collect(conn: Conn, company_id: UUID, actor: UUID, year: int, month_from: in
         " join bokbuzz.invoices i on i.id = p.invoice_id join bokbuzz.customers c on c.id = i.customer_id"
         " where p.company_id = %s", [company_id, company_id]).fetchall():
         voucher_customer[r["v"]] = r["customer_no"]
+    # Reverseringen av en innbetaling hører til samme kunde som innbetalingen
+    for r in conn.execute("select id, reverses_voucher_id as original from bokbuzz.vouchers"
+                          " where company_id = %s and reverses_voucher_id is not null", [company_id]).fetchall():
+        if r["original"] in voucher_customer:
+            voucher_customer[r["id"]] = voucher_customer[r["original"]]
     customers = conn.execute("select * from bokbuzz.customers where company_id = %s order by customer_no",
                              [company_id]).fetchall()
     cust_open: dict[int, int] = defaultdict(int)

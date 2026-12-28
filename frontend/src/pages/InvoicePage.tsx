@@ -191,8 +191,8 @@ export default function InvoicePage() {
               {s.payments.map((p) => (
                 <tr key={p.id}>
                   <td className="num">{formatDate(p.paid_date)}</td>
-                  <td>{p.method === "bank_kid" ? "Bank, KID" : "Registrert manuelt"} · bilag {p.series}{p.voucher_number}</td>
-                  <td className="right"><Amount ore={p.amount_ore} /></td>
+                  <td>{p.method === "bank_kid" ? "Bank, KID" : "Registrert manuelt"} · bilag {p.series}{p.voucher_number}{p.reversed && " · reversert, teller ikke"}</td>
+                  <td className="right">{p.reversed ? <s><Amount ore={p.amount_ore} /></s> : <Amount ore={p.amount_ore} />}</td>
                 </tr>
               ))}
               <tr><td /><td className="muted">Utestående</td><td className="right"><Amount ore={s.outstanding_ore} /></td></tr>

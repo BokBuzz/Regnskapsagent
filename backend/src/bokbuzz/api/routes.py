@@ -11,7 +11,7 @@ from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 
-from .. import audit, brreg, jobs, overview, terms
+from .. import audit, brreg, jobs, overview, reversal, terms
 from ..bank import service as bank
 from ..compliance import opening_balance, saft, vat_settlement
 from ..documents import service as documents
@@ -405,7 +405,8 @@ def list_vouchers(ctx: CompanyDep, services: ServicesDep,
 @router.get("/companies/{company_id}/vouchers/{voucher_id}")
 def get_voucher(voucher_id: UUID, ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
-        return ledger.load_voucher(conn, ctx.company_id, voucher_id).model_dump(mode="json")
+        voucher = ledger.load_voucher(conn, ctx.company_id, voucher_id).model_dump(mode="json")
+        return {**voucher, "invoice": reversal.source(conn, ctx.company_id, voucher_id)}
 
 
 class ReverseBody(BaseModel):
@@ -417,9 +418,8 @@ class ReverseBody(BaseModel):
 @router.post("/companies/{company_id}/vouchers/{voucher_id}/reverse", status_code=201)
 def reverse(voucher_id: UUID, body: ReverseBody, ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
-        posted = ledger.reverse_voucher(conn, company_id=ctx.company_id, actor=ctx.user_id,
-                                        voucher_id=voucher_id, reason=body.reason,
-                                        voucher_date=body.voucher_date or oslo_today())
+        posted = reversal.reverse(conn, company_id=ctx.company_id, actor=ctx.user_id, voucher_id=voucher_id,
+                                  reason=body.reason, voucher_date=body.voucher_date or oslo_today())
     return posted.model_dump(mode="json")
 
 

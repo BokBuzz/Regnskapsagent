@@ -77,6 +77,12 @@ export default function VoucherPage() {
       </section>
       {done ? (
         <Notice kind="ok">{done}</Notice>
+      ) : v.invoice ? (
+        <Notice>
+          Bilaget hører til {v.invoice.kind === "invoice" ? "faktura" : "kreditnota"} {v.invoice.number} og kan ikke
+          reverseres her. {v.invoice.kind === "invoice" ? "Er noe feil, krediterer du fakturaen." : "Var krediteringen feil, lager du en ny faktura."}{" "}
+          <Link to={`/c/${cid}/faktura/${v.invoice.id}`}>Åpne {v.invoice.kind === "invoice" ? "fakturaen" : "kreditnotaen"}</Link>
+        </Notice>
       ) : v.reverses_voucher_id ? null : mode === "none" ? (
         <div className="stack-sm">
           {v.document_id && (
