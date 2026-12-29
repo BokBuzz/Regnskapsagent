@@ -14,6 +14,7 @@ const inRange = (acc: string, from: number, to: number) => {
 export default function ReportPage() {
   const { cid = "" } = useParams();
   const { api } = useAuth();
+  const { data: company } = useLoad(() => api.company(cid), [api, cid]);
   const [year, setYear] = useState(new Date().getFullYear());
   const { data, error, loading } = useLoad(
     () => api.trialBalance(cid, `${year}-01-01`, `${year}-12-31`),
@@ -24,7 +25,7 @@ export default function ReportPage() {
     (data?.accounts ?? []).filter((a) => inRange(a.account, from, to)).reduce((s, a) => s + a.balance_ore, 0);
   const income = -sum(3000, 3999);
   const costs = sum(4000, 7999);
-  const result = -sum(3000, 8999);
+  const result = -sum(3000, 8799); // Før disponering, som i årsavslutningen.
   const vat = -sum(2700, 2740); // positivt = skyldig, negativt = til gode
 
   return (
@@ -34,12 +35,13 @@ export default function ReportPage() {
         <Link className="button m-only-inline" to={`/c/${cid}/bank`}><Landmark size={16} /> Bank</Link>
         <Link className="button" to={`/c/${cid}/bilag`}><BookCheck size={16} /> Bokførte bilag</Link>
         <Link className="button" to={`/c/${cid}/mva`}><Receipt size={16} /> MVA-melding</Link>
-        <Link className="button" to={`/c/${cid}/lonn`}><Wallet size={16} /> Lønn</Link>
         <Link className="button" to={`/c/${cid}/inngaende-balanse`}><Scale size={16} /> Inngående balanse</Link>
         <Link className="button" to={`/c/${cid}/saft`}><FileCode2 size={16} /> SAF-T</Link>
         <Link className="button" to={`/c/${cid}/regler`}><Wand2 size={16} /> Leverandørregler</Link>
         <Link className="button" to={`/c/${cid}/prosjekter`}><FolderKanban size={16} /> Prosjekter</Link>
         <Link className="button" to={`/c/${cid}/lager`}><Boxes size={16} /> Lager</Link>
+        {company && !company.via_firm && ["owner", "accountant"].includes(company.role ?? "") &&
+          <Link className="button" to={`/c/${cid}/lonn`}><Wallet size={16} /> Lønnsarkiv</Link>}
         <Link className="button" to={`/c/${cid}/arsoppgjor`}><CalendarCheck size={16} /> Årsoppgjør</Link>
         <Link className="button" to={`/c/${cid}/team`}><Users size={16} /> Team og abonnement</Link>
       </nav>
@@ -67,13 +69,13 @@ export default function ReportPage() {
               <div className="value"><Amount ore={costs} /></div>
             </div>
             <Link className="tile sky" style={{ gridColumn: "1 / -1", textDecoration: "none" }} to={`/c/${cid}/mva`}>
-              <div className="label"><Receipt size={14} /> {vat >= 0 ? "MVA å betale" : "MVA til gode"} · se MVA-melding</div>
-              <div className="value"><Amount ore={Math.abs(vat)} /></div>
+              <div className="label"><Receipt size={14} /> Netto MVA-bevegelse i året · se utkast</div>
+              <div className="value"><Amount ore={vat} /></div>
             </Link>
           </div>
           <section className="card stack" style={{ padding: 0 }}>
             <div className="spread" style={{ padding: "16px 18px 0" }}>
-              <h2>Saldo<em>balanse</em></h2>
+              <h2>Konto<em>bevegelser</em></h2>
               {data.total_ore === 0
                 ? <StatusBadge tone="ok" icon={<CheckCircle2 size={13} />}>I balanse</StatusBadge>
                 : <StatusBadge tone="danger">Ikke i balanse</StatusBadge>}

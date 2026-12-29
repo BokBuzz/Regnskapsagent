@@ -24,8 +24,14 @@ def main(argv: list[str] | None = None) -> None:
     cf.add_argument("--email", required=True)
     cf.add_argument("--app-url", default=os.environ.get("BOKBUZZ_APP_URL", "http://localhost:5173"))
     sub.add_parser("process-deletions", help="Slett innloggingen (Supabase Auth) for brukere som har slettet kontoen")
+    scan = sub.add_parser("rescan-originals", help="Kontroller eller kølegg uskannede originaler, uten nye KI-kall")
+    scan.add_argument("--enqueue", action="store_true", help="Legg i kø. Standard viser kun antallet.")
     args = parser.parse_args(argv)
     url = os.environ["BOKBUZZ_MIGRATION_DATABASE_URL"]
+    if args.cmd == "rescan-originals":
+        with psycopg.connect(url, row_factory=dict_row) as conn:
+            print("Bilag uten fullført kontroll:", rescan_originals(conn, args.enqueue))
+        return
     if args.cmd == "process-deletions":
         with psycopg.connect(url, row_factory=dict_row) as conn:
             for line in process_deletions(conn):
@@ -36,6 +42,23 @@ def main(argv: list[str] | None = None) -> None:
     print(f"Kontor opprettet: {fid}")
     print(f"Admin-invitasjon til {args.email} (gjelder i 30 dager):")
     print(f"{args.app_url.rstrip('/')}/kontor-invitasjon/{token}")
+
+
+def rescan_originals(conn: psycopg.Connection, enqueue: bool = False) -> int:
+    """Kontroller eldre originaler uten å endre bokføringer eller opprette nye forslag."""
+    sql = (
+        "select d.company_id, d.id from bokbuzz.documents d where d.scan_status = 'not_scanned'"
+        " and not exists (select 1 from bokbuzz.jobs j where j.company_id=d.company_id"
+        " and j.payload->>'document_id'=d.id::text and j.status in ('queued','running'))"
+    )
+    if not enqueue:
+        return conn.execute("select count(*) as n from (" + sql + ") q").fetchone()["n"]
+    conn.execute("select pg_advisory_xact_lock(42551361)")
+    return conn.execute(
+        "insert into bokbuzz.jobs (company_id,kind,payload)"
+        " select company_id, 'extract_document', jsonb_build_object('document_id', id, 'scan_only', true)"
+        " from (" + sql + ") q"
+    ).rowcount
 
 
 def process_deletions(conn: psycopg.Connection) -> list[str]:

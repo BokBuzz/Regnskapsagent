@@ -7,7 +7,7 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 
@@ -39,6 +39,31 @@ from ..yearend import service as yearend
 from .deps import CompanyDep, PrincipalDep, ServicesDep
 
 router = APIRouter()
+
+
+def _payroll_test_only(services: ServicesDep) -> None:
+    """Stans den gamle betalingsflyten frem til ny lønn er avstemt mot gjeldende regler."""
+    if services.settings.environment != "test":
+        raise Forbidden("Lønn og betalingsfiler er stengt i piloten. Bruk et eget lønnssystem.",
+                        code="payroll_disabled")
+
+
+def _archive_access(ctx: CompanyDep, services: ServicesDep) -> None:
+    """Ingen automatisk lønnsinnsyn via et kontormedlemskap."""
+    with services.db.tx(ctx.user_id) as conn:
+        ledger.require_role(conn, ctx.company_id, ctx.user_id, payroll.PAYROLL_ROLES)
+        if not conn.execute(
+            "select 1 from bokbuzz.company_members where company_id = %s and user_id = %s and via_firm is null",
+            [ctx.company_id, ctx.user_id],
+        ).fetchone():
+            raise Forbidden("Lønn krever direkte tilgang fra selskapets eier.", code="payroll_access")
+
+
+def _require_mandate(orgnr: str, principal: PrincipalDep, services: ServicesDep) -> None:
+    if services.settings.environment == "prod" and orgnr not in principal.verified_orgnrs:
+        raise Forbidden("Retten til å registrere dette selskapet er ikke bekreftet. "
+                        "Bruk en invitasjon eller kontakt Bokbuzz for kontroll av fullmakt.",
+                        code="mandate_required")
 
 
 # ---------------------------------------------------------------------------
@@ -73,6 +98,7 @@ def delete_account(body: DeleteAccountBody, principal: PrincipalDep, services: S
     if not body.confirm or not principal.email or body.email.strip().lower() != principal.email.lower():
         raise ValidationFailed("Skriv inn e-postadressen din for å bekrefte", code="confirm_email")
     with services.db.tx(principal.user_id) as conn:
+        team.ensure_books_access_after_deletion(conn, principal.user_id)
         n = conn.execute("select bokbuzz.request_account_deletion(%s) as n", [principal.email]).fetchone()["n"]
     return {"deleted": True, "memberships_removed": n}
 
@@ -111,6 +137,11 @@ class CompanyCreate(BaseModel):
     # Versjonen av vilkår og databehandleravtale brukeren godtok (se GET /terms).
     accepted_terms: str | None = None
 
+    def require_registration_status(self, services: ServicesDep) -> None:
+        if services.settings.environment == "prod" and "vat_registered" not in self.model_fields_set:
+            raise ValidationFailed("Bekreft om foretaket er registrert i Merverdiavgiftsregisteret.",
+                                   code="vat_status_required")
+
     @field_validator("orgnr")
     @classmethod
     def _orgnr(cls, v: str) -> str:
@@ -123,6 +154,8 @@ class CompanyCreate(BaseModel):
 @router.post("/companies", status_code=201)
 def create_company(body: CompanyCreate, principal: PrincipalDep, services: ServicesDep) -> dict:
     terms.require_current(body.accepted_terms)
+    _require_mandate(body.orgnr, principal, services)
+    body.require_registration_status(services)
     with services.db.tx(principal.user_id) as conn:
         cid = conn.execute(
             "select bokbuzz.create_company_v2(%s, %s, %s, %s, %s) as id",
@@ -196,6 +229,11 @@ def close_period(year: int, month: int, ctx: CompanyDep, services: ServicesDep) 
 @router.post("/companies/{company_id}/documents", status_code=201)
 def upload_document(ctx: CompanyDep, services: ServicesDep, response: Response,
                     file: Annotated[UploadFile, File()]) -> dict:
+    if services.settings.environment == "prod" and not services.settings.document_scanner_configured:
+        raise HTTPException(503, detail={
+            "error": "scan_unavailable",
+            "message": "Opplasting er satt på pause til sikkerhetskontrollen er klar. Behold originalen.",
+        })
     limit = services.settings.max_upload_bytes
     data = file.file.read(limit + 1)
     with services.db.tx(ctx.user_id) as conn:
@@ -204,22 +242,31 @@ def upload_document(ctx: CompanyDep, services: ServicesDep, response: Response,
                                            max_bytes=limit)
     if not result.created:
         response.status_code = 200
+        if ctx.role == "uploader" and result.document["uploaded_by"] != ctx.user_id:
+            # Unngå å utlevere den andre opplasterens filnavn, ID og status ved duplikat.
+            return {"duplicate": True}
     return {**result.document, "duplicate": not result.created}
 
 
 @router.get("/companies/{company_id}/documents")
 def list_documents(ctx: CompanyDep, services: ServicesDep,
-                   status: Annotated[str | None, Query()] = None) -> list[dict]:
+                   status: Annotated[str | None, Query()] = None,
+                   offset: Annotated[int, Query(ge=0)] = 0,
+                   limit: Annotated[int, Query(ge=1, le=500)] = 500) -> list[dict]:
     with services.db.tx(ctx.user_id) as conn:
         return conn.execute(
             "select d.*, j.status as ai_status, j.attempts as ai_attempts,"
-            " split_part(j.last_error, E'\\n', 1) as ai_error"
+            " case when j.status = 'failed' and position('ScannerUnavailable' in j.last_error) > 0"
+            " then 'Sikkerhetskontrollen ble avbrutt. Prøv igjen senere.'"
+            " when j.status = 'failed' then 'Lesingen ble avbrutt. Prøv igjen.' end as ai_error"
             " from bokbuzz.documents d left join lateral ("
             "   select status, attempts, last_error from bokbuzz.jobs"
             "   where company_id = d.company_id and kind = 'extract_document'"
             "     and payload->>'document_id' = d.id::text order by id desc limit 1) j on true"
             " where d.company_id = %s and (%s::text is null or d.status = %s)"
-            " order by d.created_at desc limit 500", [ctx.company_id, status, status]
+            " and (%s::boolean or d.uploaded_by = %s)"
+            " order by d.created_at desc, d.id desc limit %s offset %s",
+            [ctx.company_id, status, status, ctx.role != "uploader", ctx.user_id, limit, offset]
         ).fetchall()
 
 
@@ -227,6 +274,9 @@ def list_documents(ctx: CompanyDep, services: ServicesDep,
 def retry_ai(document_id: UUID, ctx: CompanyDep, services: ServicesDep) -> dict:
     """Ber KI-en lese et bilag på nytt når forrige forsøk feilet (f.eks. etter rettet KI-oppsett)."""
     with services.db.tx(ctx.user_id) as conn:
+        ledger.require_role(conn, ctx.company_id, ctx.user_id, ledger.POSTING_ROLES)
+        conn.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                     [f"retry:{ctx.company_id}:{document_id}"])
         doc = conn.execute("select status, scan_status from bokbuzz.documents where company_id = %s and id = %s",
                            [ctx.company_id, document_id]).fetchone()
         if doc is None:
@@ -250,6 +300,11 @@ def retry_ai(document_id: UUID, ctx: CompanyDep, services: ServicesDep) -> dict:
 def start_ai_selftest(ctx: CompanyDep, services: ServicesDep) -> dict:
     """Sender et oppdiktet bilag (ingen kundedata) gjennom KI-en via arbeideren."""
     with services.db.tx(ctx.user_id) as conn:
+        ledger.require_role(conn, ctx.company_id, ctx.user_id, ledger.POSTING_ROLES)
+        conn.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"selftest:{ctx.company_id}"])
+        if conn.execute("select 1 from bokbuzz.jobs where company_id=%s and kind='ai_selftest'"
+                        " and status in ('queued', 'running')", [ctx.company_id]).fetchone():
+            return {"queued": True}
         jobs.enqueue(conn, kind="ai_selftest", company_id=ctx.company_id, payload={},
                      dedupe_key=f"ai_selftest:{uuid4()}", max_attempts=1)
     return {"queued": True}
@@ -258,8 +313,12 @@ def start_ai_selftest(ctx: CompanyDep, services: ServicesDep) -> dict:
 @router.get("/companies/{company_id}/ai-selftest")
 def get_ai_selftest(ctx: CompanyDep, services: ServicesDep) -> dict | None:
     with services.db.tx(ctx.user_id) as conn:
+        ledger.require_role(conn, ctx.company_id, ctx.user_id, ledger.POSTING_ROLES)
         return conn.execute(
-            "select status, created_at, finished_at, last_error as report from bokbuzz.jobs"
+            "select status, created_at, finished_at,"
+            " case when status='failed' then 'KI-testen feilet. Prøv igjen senere eller kontakt Bokbuzz.'"
+            " when status='done' then 'KI-en fungerer. Testbilaget ble lest som tekst og PDF.' end as report"
+            " from bokbuzz.jobs"
             " where company_id = %s and kind = 'ai_selftest' order by id desc limit 1",
             [ctx.company_id]).fetchone()
 
@@ -267,13 +326,16 @@ def get_ai_selftest(ctx: CompanyDep, services: ServicesDep) -> dict | None:
 @router.get("/companies/{company_id}/documents/{document_id}")
 def get_document(document_id: UUID, ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
-        return documents.get_document(conn, ctx.company_id, document_id)
+        return documents.get_document(conn, ctx.company_id, document_id,
+                                      uploaded_by=ctx.user_id if ctx.role == "uploader" else None)
 
 
 @router.get("/companies/{company_id}/documents/{document_id}/content")
 def get_document_content(document_id: UUID, ctx: CompanyDep, services: ServicesDep) -> Response:
     with services.db.tx(ctx.user_id) as conn:
-        data, mime = documents.read_content(conn, services.storage, ctx.company_id, document_id)
+        data, mime = documents.read_content(conn, services.storage, ctx.company_id, document_id,
+                                            uploaded_by=ctx.user_id if ctx.role == "uploader" else None,
+                                            require_clean=services.settings.environment == "prod")
     return Response(content=data, media_type=mime,
                     headers={"content-disposition": f'inline; filename="{document_id}"'})
 
@@ -284,12 +346,15 @@ def get_document_content(document_id: UUID, ctx: CompanyDep, services: ServicesD
 @router.get("/companies/{company_id}/proposals")
 def list_proposals(ctx: CompanyDep, services: ServicesDep,
                    status: Annotated[str, Query(description="pending, approved, rejected,"
-                                                " needs_manual eller all")] = "pending") -> list[dict]:
+                                                " needs_manual eller all")] = "pending",
+                   offset: Annotated[int, Query(ge=0)] = 0,
+                   limit: Annotated[int, Query(ge=1, le=500)] = 500) -> list[dict]:
     status_filter = None if status in ("", "all") else status
     with services.db.tx(ctx.user_id) as conn:
         return conn.execute(
             "select * from bokbuzz.proposals where company_id = %s and (%s::text is null or status = %s)"
-            " order by created_at limit 500", [ctx.company_id, status_filter, status_filter]
+            " order by created_at, id limit %s offset %s",
+            [ctx.company_id, status_filter, status_filter, limit, offset]
         ).fetchall()
 
 
@@ -330,7 +395,8 @@ def approve(proposal_id: UUID, body: ApproveBody, ctx: CompanyDep, services: Ser
     with services.db.tx(ctx.user_id) as conn:
         voucher = review.approve(conn, company_id=ctx.company_id, proposal_id=proposal_id,
                                  actor=ctx.user_id, review_token=body.review_token, confirm=body.confirm,
-                                 corrected_draft=body.corrected_draft, remember_rule=body.remember_rule)
+                                 corrected_draft=body.corrected_draft, remember_rule=body.remember_rule,
+                                 require_clean=services.settings.environment == "prod")
     return voucher.model_dump(mode="json")
 
 
@@ -362,7 +428,8 @@ def bulk_approve(body: BulkApproveBody, ctx: CompanyDep, services: ServicesDep) 
     """Massegodkjenning steg 2: bekreft. Hvert bilag bokføres for seg."""
     with services.db.tx(ctx.user_id) as conn:
         return review.bulk_approve(conn, company_id=ctx.company_id, actor=ctx.user_id,
-                                   items=[i.model_dump() for i in body.items], confirm=body.confirm)
+                                   items=[i.model_dump() for i in body.items], confirm=body.confirm,
+                                   require_clean=services.settings.environment == "prod")
 
 
 @router.get("/companies/{company_id}/vendor-rules")
@@ -394,11 +461,13 @@ def reject(proposal_id: UUID, body: RejectBody, ctx: CompanyDep, services: Servi
 # ---------------------------------------------------------------------------
 @router.get("/companies/{company_id}/vouchers")
 def list_vouchers(ctx: CompanyDep, services: ServicesDep,
-                  year: Annotated[int | None, Query()] = None) -> list[dict]:
+                  year: Annotated[int | None, Query()] = None,
+                  offset: Annotated[int, Query(ge=0)] = 0,
+                  limit: Annotated[int, Query(ge=1, le=2000)] = 2000) -> list[dict]:
     with services.db.tx(ctx.user_id) as conn:
         return conn.execute(
             "select * from bokbuzz.vouchers where company_id = %s and (%s::int is null or year = %s)"
-            " order by year, series, number limit 2000", [ctx.company_id, year, year]
+            " order by year, series, number limit %s offset %s", [ctx.company_id, year, year, limit, offset]
         ).fetchall()
 
 
@@ -640,14 +709,16 @@ class PayrollSettingsBody(BaseModel):
     tax_authority_account: str | None = Field(default=None, pattern=r"^[0-9]{11}$")
 
 
-@router.get("/companies/{company_id}/payroll/settings")
+@router.get("/companies/{company_id}/payroll/settings",
+            dependencies=[Depends(_payroll_test_only)])
 def get_payroll_settings(ctx: CompanyDep, services: ServicesDep) -> dict | None:
     with services.db.tx(ctx.user_id) as conn:
         ledger.require_role(conn, ctx.company_id, ctx.user_id, payroll.PAYROLL_ROLES)
         return payroll.get_settings(conn, ctx.company_id)
 
 
-@router.put("/companies/{company_id}/payroll/settings")
+@router.put("/companies/{company_id}/payroll/settings",
+            dependencies=[Depends(_payroll_test_only)])
 def put_payroll_settings(body: PayrollSettingsBody, ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
         return payroll.save_settings(conn, company_id=ctx.company_id, actor=ctx.user_id, data=body.model_dump())
@@ -669,19 +740,22 @@ class EmployeeBody(BaseModel):
     end_date: date | None = None
 
 
-@router.get("/companies/{company_id}/employees")
+@router.get("/companies/{company_id}/employees",
+            dependencies=[Depends(_payroll_test_only)])
 def list_employees(ctx: CompanyDep, services: ServicesDep) -> list[dict]:
     with services.db.tx(ctx.user_id) as conn:
         return payroll.list_employees(conn, ctx.company_id, ctx.user_id)
 
 
-@router.post("/companies/{company_id}/employees", status_code=201)
+@router.post("/companies/{company_id}/employees", status_code=201,
+            dependencies=[Depends(_payroll_test_only)])
 def create_employee(body: EmployeeBody, ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
         return payroll.create_employee(conn, company_id=ctx.company_id, actor=ctx.user_id, data=body.model_dump())
 
 
-@router.put("/companies/{company_id}/employees/{employee_id}")
+@router.put("/companies/{company_id}/employees/{employee_id}",
+            dependencies=[Depends(_payroll_test_only)])
 def update_employee(employee_id: UUID, body: EmployeeBody, ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
         return payroll.update_employee(conn, company_id=ctx.company_id, actor=ctx.user_id,
@@ -694,13 +768,15 @@ class RunCreate(BaseModel):
     pay_date: date
 
 
-@router.get("/companies/{company_id}/payroll/runs")
+@router.get("/companies/{company_id}/payroll/runs",
+            dependencies=[Depends(_archive_access)])
 def list_payroll_runs(ctx: CompanyDep, services: ServicesDep) -> list[dict]:
     with services.db.tx(ctx.user_id) as conn:
         return payroll.list_runs(conn, ctx.company_id, ctx.user_id)
 
 
-@router.post("/companies/{company_id}/payroll/runs", status_code=201)
+@router.post("/companies/{company_id}/payroll/runs", status_code=201,
+            dependencies=[Depends(_payroll_test_only)])
 def create_payroll_run(body: RunCreate, ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
         run = payroll.create_run(conn, company_id=ctx.company_id, actor=ctx.user_id, year=body.year,
@@ -708,11 +784,17 @@ def create_payroll_run(body: RunCreate, ctx: CompanyDep, services: ServicesDep) 
         return payroll.summary(conn, ctx.company_id, run["id"])
 
 
-@router.get("/companies/{company_id}/payroll/runs/{run_id}")
+@router.get("/companies/{company_id}/payroll/runs/{run_id}",
+            dependencies=[Depends(_archive_access)])
 def get_payroll_run(run_id: UUID, ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
         ledger.require_role(conn, ctx.company_id, ctx.user_id, payroll.PAYROLL_ROLES)
-        return payroll.summary(conn, ctx.company_id, run_id)
+        result = payroll.summary(conn, ctx.company_id, run_id)
+        if services.settings.environment != "test":
+            result.update(warnings=[], content_hash=None, voucher_draft=None)
+            for line in result["lines"]:
+                line.pop("bank_account", None)
+        return result
 
 
 class LineBody(BaseModel):
@@ -723,7 +805,8 @@ class LineBody(BaseModel):
     note: str | None = Field(default=None, max_length=300)
 
 
-@router.post("/companies/{company_id}/payroll/runs/{run_id}/lines/{employee_id}")
+@router.post("/companies/{company_id}/payroll/runs/{run_id}/lines/{employee_id}",
+            dependencies=[Depends(_payroll_test_only)])
 def update_payroll_line(run_id: UUID, employee_id: UUID, body: LineBody, ctx: CompanyDep,
                         services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
@@ -738,20 +821,23 @@ class RunApprove(BaseModel):
     confirm: Literal[True]
 
 
-@router.post("/companies/{company_id}/payroll/runs/{run_id}/approve")
+@router.post("/companies/{company_id}/payroll/runs/{run_id}/approve",
+            dependencies=[Depends(_payroll_test_only)])
 def approve_payroll_run(run_id: UUID, body: RunApprove, ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
         return payroll.approve_run(conn, company_id=ctx.company_id, actor=ctx.user_id, run_id=run_id,
                                    content_hash_seen=body.content_hash, confirm=body.confirm)
 
 
-@router.post("/companies/{company_id}/payroll/runs/{run_id}/cancel")
+@router.post("/companies/{company_id}/payroll/runs/{run_id}/cancel",
+            dependencies=[Depends(_payroll_test_only)])
 def cancel_payroll_run(run_id: UUID, ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
         return payroll.cancel_run(conn, company_id=ctx.company_id, actor=ctx.user_id, run_id=run_id)
 
 
-@router.get("/companies/{company_id}/payroll/runs/{run_id}/payment-file")
+@router.get("/companies/{company_id}/payroll/runs/{run_id}/payment-file",
+            dependencies=[Depends(_payroll_test_only)])
 def payroll_payment_file(run_id: UUID, ctx: CompanyDep, services: ServicesDep) -> Response:
     with services.db.tx(ctx.user_id) as conn:
         xml = payroll.payment_file(conn, company_id=ctx.company_id, actor=ctx.user_id, run_id=run_id)
@@ -759,20 +845,23 @@ def payroll_payment_file(run_id: UUID, ctx: CompanyDep, services: ServicesDep) -
                     headers={"content-disposition": f'attachment; filename="lonn-{run_id}.xml"'})
 
 
-@router.get("/companies/{company_id}/payroll/runs/{run_id}/payslips/{employee_id}")
+@router.get("/companies/{company_id}/payroll/runs/{run_id}/payslips/{employee_id}",
+            dependencies=[Depends(_archive_access)])
 def payroll_payslip(run_id: UUID, employee_id: UUID, ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
         return payroll.payslip(conn, company_id=ctx.company_id, actor=ctx.user_id, run_id=run_id,
                                employee_id=employee_id)
 
 
-@router.get("/companies/{company_id}/payroll/terms/{year}/{term}")
+@router.get("/companies/{company_id}/payroll/terms/{year}/{term}",
+            dependencies=[Depends(_payroll_test_only)])
 def payroll_term(year: int, term: int, ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
         return payroll.term_payments(conn, company_id=ctx.company_id, actor=ctx.user_id, year=year, term=term)
 
 
-@router.get("/companies/{company_id}/payroll/terms/{year}/{term}/payment-file")
+@router.get("/companies/{company_id}/payroll/terms/{year}/{term}/payment-file",
+            dependencies=[Depends(_payroll_test_only)])
 def payroll_term_file(year: int, term: int, ctx: CompanyDep, services: ServicesDep,
                       kind: Annotated[Literal["withholding", "aga"], Query()]) -> Response:
     with services.db.tx(ctx.user_id) as conn:
@@ -1072,6 +1161,8 @@ def create_firm_client(firm_id: UUID, body: CompanyCreate, principal: PrincipalD
     with services.db.tx(principal.user_id) as conn:
         firms.get_firm(conn, firm_id, principal.user_id)  # 404 før noe annet for dem som ikke er ansatt
         terms.require_current(body.accepted_terms)
+        _require_mandate(body.orgnr, principal, services)
+        body.require_registration_status(services)
         row = firms.create_client(conn, firm_id=firm_id, actor=principal.user_id, orgnr=body.orgnr,
                                   name=body.name, org_form=body.org_form, modules=list(body.modules),
                                   vat_registered=body.vat_registered)

@@ -184,6 +184,10 @@ resource "google_cloud_run_v2_service" "api" {
         value = "prod"
       }
       env {
+        name  = "BOKBUZZ_DOCUMENT_SCANNER_CONFIGURED"
+        value = tostring(var.clamav_enabled)
+      }
+      env {
         name  = "BOKBUZZ_SUPABASE_URL"
         value = var.supabase_url
       }

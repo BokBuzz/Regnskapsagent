@@ -31,11 +31,11 @@ export default function LoginPage() {
     <header className="hero">
       <div className="stack">
         <Logo />
-        <h1 style={{ marginTop: 40 }}>Regnskap.<br /><em>Endelig enkelt.</em></h1>
-        <p className="lede">Regnskapsprogram for enkeltpersonforetak og aksjeselskap.</p>
-        <p className="lede">Du tar bildet. KI-en gjør forarbeidet. Du bokfører.</p>
+        <h1 style={{ marginTop: 40 }}>Ditt regnskap.<br /><em>Din kontroll.</em></h1>
+        <p className="lede">For deg som driver ENK eller AS.</p>
+        <p className="lede">Ta bilde av bilaget. Du får et forslag og velger selv hva som bokføres.</p>
         <div className="dusk-card">
-          <span className="mono">Bilag B1 · 625,00 kr</span>
+          <span className="mono">Eksempel · Bilag B1 · 625,00 kr</span>
           <span className="serif">Kvittering.<br /><em>Bokført.</em></span>
         </div>
       </div>
@@ -63,14 +63,14 @@ export default function LoginPage() {
   }
 
   return (
-    <>
+    <div className="login-layout">
       {hero}
       <main className="narrow stack">
         <form className="card stack" onSubmit={submit}>
-          <div className="seg login-seg" role="tablist" aria-label="Logg inn eller opprett konto">
-            <button type="button" role="tab" aria-selected={mode === "in"} className={mode === "in" ? "on" : ""}
+          <div className="seg login-seg" role="group" aria-label="Logg inn eller opprett konto">
+            <button type="button" aria-pressed={mode === "in"} className={mode === "in" ? "on" : ""}
               onClick={() => { setMode("in"); setError(null); }}>Logg inn</button>
-            <button type="button" role="tab" aria-selected={mode === "up"} className={mode === "up" ? "on" : ""}
+            <button type="button" aria-pressed={mode === "up"} className={mode === "up" ? "on" : ""}
               onClick={() => { setMode("up"); setError(null); }}>Ny bruker</button>
           </div>
           <h2>{mode === "in" ? <>Logg <em>inn</em></> : <>Opprett <em>konto</em></>}</h2>
@@ -98,12 +98,12 @@ export default function LoginPage() {
           <div className="step"><b>3</b><span className="grow">Du kontrollerer og bokfører</span><CheckCheck size={20} /></div>
         </div>
         <p className="muted small row" style={{ gap: 8 }}>
-          <ShieldCheck size={16} /> Data lagres i EU. Tofaktor-innlogging er påkrevd.
+          <ShieldCheck size={16} /> Beskytt kontoen din med tofaktorinnlogging.
         </p>
         <p className="muted small legal-links">
           <a href="/personvern">Personvern</a> · <a href="/vilkar">Vilkår</a> · <a href="/databehandleravtale">Databehandleravtale</a>
         </p>
       </main>
-    </>
+    </div>
   );
 }

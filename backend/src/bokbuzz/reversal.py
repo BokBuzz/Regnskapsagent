@@ -39,6 +39,21 @@ def reverse(conn: Conn, *, company_id: UUID, actor: UUID, voucher_id: UUID, reas
     if owner:
         raise Conflict(f"Bilaget hører til kreditnota {owner['number']}, som ikke kan reverseres. "
                        "Lag en ny faktura om krediteringen var feil.", code="invoice_voucher")
+    # En innbetaling som reverseres må ikke kunne avstemmes samtidig i en annen økt.
+    conn.execute(
+        "select i.id from bokbuzz.invoices i join bokbuzz.invoice_payments p on p.invoice_id = i.id"
+        " where p.company_id = %s and p.voucher_id = %s for update of i", [company_id, voucher_id])
+    ledger.lock_books(conn, company_id)
+    if conn.execute(
+        "select 1 from bokbuzz.bank_matches where company_id = %s and voucher_id = %s"
+        " and status in ('suggested', 'confirmed')", [company_id, voucher_id]).fetchone():
+        raise Conflict("Bilaget har en bankkobling. Avvis ubehandlede koblinger i Bank. "
+                       "En bekreftet kobling må avklares før retting.", code="bank_linked")
+    if conn.execute(
+        "select 1 from bokbuzz.asset_depreciations where company_id = %s and voucher_id = %s",
+        [company_id, voucher_id]).fetchone():
+        raise Conflict("Bilaget gjelder avskrivning. Kontroller driftsmiddelet før retting.",
+                       code="depreciation_voucher")
     posted = ledger.reverse_voucher(conn, company_id=company_id, actor=actor, voucher_id=voucher_id,
                                     reason=reason, voucher_date=voucher_date)
     payroll.mark_reversed(conn, company_id=company_id, actor=actor, voucher_id=voucher_id, reversal_id=posted.id)

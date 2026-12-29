@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DocumentRow, Proposal } from "../lib/api";
-import { aiFailed, aiWaiting, bulkReady } from "./InboxPage";
+import { aiFailed, aiWaiting, bulkReady, duplicateIds } from "./InboxPage";
 
 const base = {
   id: "p", document_id: "d", status: "pending", model: "x", created_at: "2026-11-30",
@@ -38,5 +38,21 @@ describe("KI-status for bilag", () => {
   it("teller ikke bilag som er lest eller i karantene", () => {
     expect(aiWaiting(doc({ status: "proposed", ai_status: "done" }))).toBe(false);
     expect(aiFailed(doc({ scan_status: "infected", ai_status: "failed" }))).toBe(false);
+  });
+});
+
+describe("mulige dubletter", () => {
+  const sample = (id: string, name: string, amount = 50000, date = "2026-03-01") => ({
+    ...base, id, extraction: { supplier_name: name, total_amount_ore: amount },
+    draft: { ...base.draft, voucher_date: date },
+  } as unknown as Proposal);
+
+  it("markerer begge treff og ignorerer manglende navn", () => {
+    const list = [sample("1", "Åsen AS"), sample("2", "  ÅSEN  as "), sample("3", ""), sample("4", "")];
+    expect([...duplicateIds(list)]).toEqual(["1", "2"]);
+  });
+  it("bruker både dato og beløp i øre", () => {
+    expect(duplicateIds([sample("1", "ABC"), sample("2", "ABC", 50001),
+      sample("3", "ABC", 50000, "2026-03-02")]).size).toBe(0);
   });
 });

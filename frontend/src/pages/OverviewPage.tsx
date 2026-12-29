@@ -20,7 +20,7 @@ export default function OverviewPage() {
     <div className="stack">
       <PageHead eyebrow={data ? `Per ${formatDateLong(data.as_of)}` : "Oversikt"} title={<>Status <em>i dag</em></>} />
       <ErrorBox error={error} />
-      {loading || !data ? <OverviewSkeleton /> : <OverviewBody cid={cid} d={data} />}
+      {loading ? <OverviewSkeleton /> : data ? <OverviewBody cid={cid} d={data} /> : null}
     </div>
   );
 }
@@ -39,6 +39,8 @@ function OverviewSkeleton() {
 
 function OverviewBody({ cid, d }: { cid: string; d: Overview }) {
   const s = d.safe_to_spend;
+  const deadlines = d.deadlines.filter(x => x.kind === "vat_return");
+  const missing = d.tasks.missing_documents + d.tasks.to_review + d.tasks.needs_manual + d.tasks.bank_matches;
   const shown = s.reserves.filter((r) => r.amount_ore > 0);
   const total = Math.max(1, Math.max(0, s.available_ore) + s.reserved_ore);
   const empty = s.cash_ore === 0 && s.reserved_ore === 0 && d.year.income_ore === 0 && d.year.costs_ore === 0;
@@ -47,33 +49,39 @@ function OverviewBody({ cid, d }: { cid: string; d: Overview }) {
     <div className="ov-grid">
       <section className="sts" aria-labelledby="sts-title">
         <div>
-          <div id="sts-title" className="eyebrow">Trygt å bruke</div>
+          <div id="sts-title" className="eyebrow">Anslag etter avsetninger</div>
           <div style={{ marginTop: 10 }}><Amount ore={s.available_ore} size="xl" kr /></div>
           <div className="of" style={{ marginTop: 8 }}>
-            av <Amount ore={s.cash_ore} kr /> på konto, etter at {shown.length ? "det som tilhører andre" : "ingenting"} er satt av.
+            Basert på bokførte tall. Sjekk nettbanken før du bruker penger.
+            {missing > 0 && <Link className="balance-check" to={`/c/${cid}/${d.tasks.to_review + d.tasks.needs_manual > 0 ? "innboks" : "bank"}`}>
+              {missing} åpne oppgaver kan påvirke anslaget <ChevronRight size={16} />
+            </Link>}
           </div>
         </div>
         <div className="sts-bar" role="img"
-          aria-label={`${Math.round((Math.max(0, s.available_ore) / total) * 100)} prosent er trygt å bruke`}>
+          aria-label={`${Math.round((Math.max(0, s.available_ore) / total) * 100)} prosent gjenstår i anslaget`}>
           {s.available_ore > 0 && <span className="free" style={{ width: `${(s.available_ore / total) * 100}%` }} />}
           {s.reserved_ore > 0 && <span className="res" style={{ width: `${(s.reserved_ore / total) * 100}%` }} />}
         </div>
         <div className="sts-list">
-          <div className="r"><span>På bankkonto</span><Amount ore={s.cash_ore} /></div>
+          <div className="r"><span>Bokført bank og kontanter</span><Amount ore={s.cash_ore} /></div>
           {shown.map((r) => (
             <div className="r" key={r.key}>
               <span>− {r.label}</span>
               <Amount ore={r.amount_ore} signed={false} />
             </div>
           ))}
-          <div className="r total"><span>Trygt å bruke</span><Amount ore={s.available_ore} /></div>
+          <div className="r total"><span>Beregnet rest</span><Amount ore={s.available_ore} /></div>
         </div>
         <p className="sts-note">
           <Info size={13} style={{ verticalAlign: "-2px", marginRight: 4 }} aria-hidden />
-          Skatten er et anslag ({(s.tax_rate_bp / 100).toLocaleString("nb-NO")} % av resultatet hittil i år
-          {d.org_form === "ENK" ? ", inkludert trygdeavgift og trinnskatt grovt regnet" : ""}). Ikke en skatteberegning.
+          {s.tax_closed ? "Avsluttet år. Skatt viser bokført gjeld." : <>
+            Vi anslår skatt med {(s.tax_rate_bp / 100).toLocaleString("nb-NO")} % av overskuddet før skatt.
+            {d.org_form === "ENK" ? " Personlig skatt kan bli høyere. Sjekk forskuddsskatten din." :
+              " Vi tar også med bokført skattegjeld."}
+          </>}
           {s.vat_receivable_ore > 0 && <> Du har <Amount ore={s.vat_receivable_ore} kr /> MVA til gode, som ikke er regnet med.</>}
-          {s.available_ore < 0 && <> Du har satt av mer enn du har på konto.</>}
+          {s.available_ore < 0 && <> Kontroller avsetninger og uregistrerte innbetalinger.</>}
         </p>
       </section>
 
@@ -83,10 +91,10 @@ function OverviewBody({ cid, d }: { cid: string; d: Overview }) {
           <Tasks cid={cid} t={d.tasks} />
         </section>
         <section className="card">
-          <div className="section-title"><h2>Neste <em>frister</em></h2></div>
-          {d.deadlines.length === 0 ? (
-            <p className="muted" style={{ paddingTop: 8 }}>Ingen frister de neste månedene.</p>
-          ) : d.deadlines.map((x) => <Deadline key={x.kind} cid={cid} x={x} />)}
+          <div className="section-title"><h2>Neste <em>MVA-frist</em></h2></div>
+          {deadlines.length === 0 ? (
+            <p className="muted" style={{ paddingTop: 8 }}>Ingen MVA-frist å vise. Andre frister må sjekkes separat.</p>
+          ) : deadlines.map((x) => <Deadline key={x.kind} cid={cid} x={x} />)}
         </section>
       </div>
 
@@ -148,7 +156,7 @@ function Deadline({ cid, x }: { cid: string; x: Overview["deadlines"][number] })
   const [, m, day] = x.due.split("-").map(Number);
   const tone: Tone = x.days_left <= 7 ? "danger" : x.days_left <= 21 ? "warn" : "neutral";
   const when = x.days_left === 0 ? "i dag" : x.days_left === 1 ? "i morgen" : `om ${x.days_left} dager`;
-  const to = x.kind === "vat_return" ? `/c/${cid}/mva` : `/c/${cid}/lonn`;
+  const to = `/c/${cid}/mva?year=${x.year}&term=${x.term}`;
   return (
     <Link className="deadline" to={to} style={{ textDecoration: "none", color: "inherit" }}>
       <span className="cal-chip" aria-hidden><span className="m">{monthShort(m)}</span><span className="d">{day}</span></span>

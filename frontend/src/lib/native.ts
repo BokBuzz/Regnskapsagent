@@ -12,8 +12,7 @@ export async function nativePhoto(): Promise<File | null> {
     const photo = await Camera.getPhoto({
       source: CameraSource.Camera,
       resultType: CameraResultType.Uri,
-      quality: 82,
-      width: 2400,
+      quality: 100,
       correctOrientation: true,
       saveToGallery: false,
     });

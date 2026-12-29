@@ -48,6 +48,12 @@ def random_orgnr() -> str:
 @pytest.fixture(scope="session")
 def admin_url() -> str:
     with psycopg.connect(DB_URL, autocommit=True) as conn:
+        # Verifiser både faktisk database og den lokale forbindelsen før destruktive operasjoner.
+        host = conn.info.host
+        local = host.startswith("/") or (host in {"localhost", "127.0.0.1", "::1"}
+                                         and conn.info.hostaddr in {"127.0.0.1", "::1"})
+        if not local or conn.execute("select current_database()").fetchone()[0] != "bokbuzz_test":
+            raise RuntimeError("Bruk en separat, lokal PostgreSQL-database med navnet bokbuzz_test")
         conn.execute("drop schema if exists bokbuzz cascade")
         conn.execute("drop schema if exists bokbuzz_meta cascade")
     migrate(DB_URL)

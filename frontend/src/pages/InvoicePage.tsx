@@ -116,6 +116,12 @@ export default function InvoicePage() {
           </div>
         )}
 
+        {!isCredit && s.paid_ore > 0 && (s.credit_note || panel === "credit") && (
+          <Notice>
+            Kunden har allerede betalt <Amount ore={s.paid_ore} />. Kreditering utbetaler ingen penger.
+            Sjekk kundens saldo og avstem en eventuell tilbakebetaling mot banken.
+          </Notice>
+        )}
         {s.credit_note && (
           <Notice>Fakturaen er kreditert med <Link to={`/c/${cid}/faktura/${s.credit_note.id}`}>kreditnota {s.credit_note.number}</Link>.</Notice>
         )}

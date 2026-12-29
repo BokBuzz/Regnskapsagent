@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowRight, Camera, CheckCircle2, CloudOff, FileUp, Lightbulb, XCircle } from "lucide-react";
 import { InstallHint } from "../components/InstallHint";
 import { ErrorBox, Notice, PageHead, StatusBadge, type Tone } from "../components/ui";
 import { docStep, stepLabels, whenSent } from "../lib/docStatus";
 import { useAuth } from "../lib/auth";
-import type { Api } from "../lib/api";
-import { compressImage } from "../lib/compress";
+import type { Queued } from "../lib/uploadQueue";
 import { isNativeApp, nativePhoto } from "../lib/native";
 import { defaultStore, isNetworkError, UploadQueue } from "../lib/uploadQueue";
 import { useLoad } from "../lib/useLoad";
@@ -20,8 +19,14 @@ interface Result {
 
 let autoOpened = false; // kameraet åpnes automatisk bare én gang per oppstart av appen
 const AUTO_KEY = "bokbuzz.auto-camera";
-const queue = new UploadQueue(defaultStore(), (cid, file) => apiRef.current!.upload(cid, file));
-const apiRef: { current: Api | null } = { current: null };
+function downloadLocal(item: Queued) {
+  const url = URL.createObjectURL(item.data);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = item.name;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
 
 function readAuto(defaultOn: boolean): boolean {
   try {
@@ -32,8 +37,12 @@ function readAuto(defaultOn: boolean): boolean {
 
 export default function UploadPage() {
   const { cid = "" } = useParams();
-  const { api } = useAuth();
-  apiRef.current = api;
+  const { api, state } = useAuth();
+  const owner = state.status === "ready" ? state.userId : "";
+  const queue = useMemo(() => new UploadQueue(defaultStore(), (id, file) => api.upload(id, file), owner, cid),
+    [api, owner, cid]);
+  const [blocked, setBlocked] = useState<Queued[]>([]);
+  const [legacy, setLegacy] = useState(0);
   const native = isNativeApp();
   const company = useLoad(() => api.company(cid), [api, cid]);
   const uploader = company.data?.role === "uploader";
@@ -49,29 +58,34 @@ export default function UploadPage() {
   const [auto, setAuto] = useState(() => readAuto(true));
   const [dragging, setDragging] = useState(false);
   // På PC med mus: dra og slipp i søkeren, og klikk velger filer i stedet for kamera.
-  const desk = !native && typeof window !== "undefined" && !!window.matchMedia?.("(pointer: fine)").matches;
+  const desk = !native && typeof window !== "undefined" && !!window.matchMedia?.("(pointer: fine) and (min-width: 760px)").matches;
 
   const refreshQueue = useCallback(async () => {
-    setWaiting((await queue.pending(cid)).length);
-  }, [cid]);
-
-  const flush = useCallback(async () => {
-    const r = await queue.flush();
-    const left = (await queue.pending(cid)).length;
-    if (r.sent || r.failed.length) {
-      setResults((prev) => {
-        // «Lagret på telefonen»-radene for bilag som nå er sendt (de eldste først) tas bort.
-        let gone = Math.max(0, prev.filter((x) => x.queued).length - left);
-        const kept = [...prev].reverse().filter((x) => !(x.queued && gone-- > 0)).reverse();
-        return [
-          ...r.failed.map((f) => ({ name: f.split(":")[0], ok: false, text: f.slice(f.indexOf(":") + 2) })),
-          ...(r.sent ? [{ name: `${r.sent} bilag fra køen`, ok: true, text: "Sendt nå som nettet er tilbake." }] : []),
-          ...kept];
-      });
-      void sent.reload();
+    try {
+      const pending = await queue.pending();
+      setWaiting(pending.filter(i => !i.problem).length);
+      setBlocked(pending.filter(i => !!i.problem));
+      setLegacy(await queue.legacyCount());
+    } catch {
+      setError("Kan ikke lese lokal kø. Behold kvitteringen og kontroller at den er mottatt.");
     }
-    setWaiting(left);
-  }, [cid, sent]);
+  }, [queue]);
+
+  const flush = useCallback(async (retry = false) => {
+    try {
+      const result = await queue.flush(retry);
+      if (result.sent || result.failed.length) {
+        setResults(prev => [
+          ...(result.sent ? [{ name: `${result.sent} bilag fra køen`, ok: true, text: "Mottatt." }] : []),
+          ...prev.filter(row => !row.queued),
+        ]);
+        void sent.reload();
+      }
+      await refreshQueue();
+    } catch {
+      setError("Lokal lagring er utilgjengelig. Ta vare på kvitteringen og kontroller mottak.");
+    }
+  }, [queue, refreshQueue, sent.reload]);
 
   useEffect(() => {
     void flush();
@@ -79,16 +93,15 @@ export default function UploadPage() {
     window.addEventListener("online", onOnline);
     const timer = window.setInterval(() => void flush(), 30_000);
     return () => { window.removeEventListener("online", onOnline); window.clearInterval(timer); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cid]);
+  }, [flush]);
 
   async function send(list: File[]) {
     if (!list.length) return;
     setBusy(true);
     setError(null);
     const out: Result[] = [];
-    for (const original of list) {
-      const file = await compressImage(original);
+    // Originalen brukes til både arkivering og duplikatkontroll. Behold byteinnholdet.
+    for (const file of list) {
       try {
         const doc = await api.upload(cid, file);
         out.push({
@@ -98,10 +111,23 @@ export default function UploadPage() {
         });
       } catch (e) {
         if (isNetworkError(e)) {
-          await queue.add(cid, file);
-          out.push({ name: file.name, ok: true, queued: true, text: "Lagret på telefonen. Sendes når du har nett." });
+          try { await queue.add(cid, file); }
+          catch {
+            out.push({ name: file.name, ok: false, text: "Ikke lagret. Behold originalen og prøv med nett." });
+            continue;
+          }
+          out.push({ name: file.name, ok: true, queued: true, text: "Lagret lokalt. Åpne Nytt bilag når du har nett." });
         } else {
-          out.push({ name: file.name, ok: false, text: e instanceof Error ? e.message : String(e) });
+          const reason = (e instanceof Error ? e.message : String(e)) || "Opplastingen ble avvist.";
+          // Et kamerabilde kan være den eneste kopien. Ingen automatisk ny sending ved avvisning.
+          if (["image/jpeg", "image/png", "image/heic", "image/webp"].includes(file.type)) {
+            try {
+              await queue.add(cid, file, reason);
+              out.push({ name: file.name, ok: false, queued: true, text: "Ikke sendt. Bilde lagret lokalt på enheten." });
+              continue;
+            } catch { /* Be kunden beholde originalen nedenfor. */ }
+          }
+          out.push({ name: file.name, ok: false, text: reason + " Ikke lagret. Behold originalen." });
         }
       }
     }
@@ -140,15 +166,30 @@ export default function UploadPage() {
   const latest = docs[0];
   const labels = stepLabels(uploader);
   // Bilag som venter på nett vises som «siste» til de er sendt.
-  const queuedLatest = results[0]?.queued ? results[0] : null;
+  const queuedLatest = results[0]?.queued && results[0].ok ? results[0] : null;
   // Når listen over sendte bilag vises, står vellykkede opplastinger der. Her vises bare det som trenger blikk.
   const earlier = queuedLatest ? docs.slice(0, 9) : docs.slice(1, 10);
-  const shownResults = results.filter((r) => r !== queuedLatest
+  const shownResults = results.filter((r) => r !== queuedLatest && (!r.queued || r.ok)
     && (!showSent || !r.ok || r.queued || r.text.startsWith("Allerede")));
 
   return (
     <div className="stack upload">
       <PageHead eyebrow={uploader ? company.data?.name : "Nytt bilag"} title={<>Hva har du <em>kjøpt?</em></>} />
+
+      {legacy > 0 && <Notice kind="warn">Det finnes eldre bilag uten eier på enheten. Kontakt brukerstøtte før du sletter nettleserdata.</Notice>}
+      {blocked.map(item => <div key={item.id} className="card local-copy" role="alert">
+        <strong>Ikke sendt · {item.name}</strong><span>{item.problem}</span>
+        <span className="small">En kopi ligger på denne enheten. Last den ned før du sletter den.</span>
+        <div className="row">
+          <button onClick={() => downloadLocal(item)}>Last ned kopi</button>
+          <button onClick={() => void flush(true)}>Prøv køen igjen</button>
+          <button className="ghost" onClick={async () => {
+            if (!window.confirm("Har du tatt vare på bilaget? Fjerne den lokale kopien?")) return;
+            try { await queue.discard(item.id); await refreshQueue(); }
+            catch { setError("Kunne ikke fjerne kopien."); }
+          }}>Fjern kopi</button>
+        </div>
+      </div>)}
 
       <button type="button" className={`viewfinder ${dragging ? "drag" : ""}`} disabled={busy}
         onClick={() => (desk ? files.current?.click() : void takePhoto())}
@@ -178,6 +219,7 @@ export default function UploadPage() {
       <input ref={files} type="file" accept="image/jpeg,image/png,image/webp,image/heic,application/pdf"
         multiple hidden onChange={(e) => void send(Array.from(e.target.files ?? []))} />
 
+      <p className="muted">PDF, JPG, PNG, HEIC eller WebP. Maks 15 MB per fil. Behold originalen til du ser at bilaget er mottatt.</p>
       <ErrorBox error={error} />
       {uploader && !native && <InstallHint />}
       {waiting > 0 && (
@@ -185,7 +227,7 @@ export default function UploadPage() {
           <CloudOff size={20} aria-hidden />
           <span className="grow">
             <strong>{waiting === 1 ? "Ett bilag" : `${waiting} bilag`} venter på nett</strong>
-            <span>Det ligger trygt på telefonen og sendes av seg selv.</span>
+            <span>La denne siden stå åpen. Behold originalen til du ser «Mottatt».</span>
           </span>
           <button className="small-btn" onClick={() => void flush()}>Prøv nå</button>
         </div>
@@ -250,7 +292,7 @@ export default function UploadPage() {
 
       <p className="upload-tip">
         <Lightbulb size={18} aria-hidden />
-        <span>Legg kvitteringen på et mørkt underlag. Originalen lagres i fem år, slik bokføringsloven krever.</span>
+        <span>Legg kvitteringen på et mørkt underlag. Ta vare på originalen til du har sjekket at alt er lesbart og mottatt.</span>
       </p>
       {native && (
         <label className="check">

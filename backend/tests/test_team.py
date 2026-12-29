@@ -88,6 +88,28 @@ def test_uploader_can_only_upload(client, app_db, company, user):
         assert client.get(f"/companies/{company}{path}", headers=auth(up)).status_code == 403, path
 
 
+def test_uploader_only_sees_own_files_and_reader_cannot_run_ai(client, company, user):
+    uploader = join(client, company, user, "uploader")
+    reader = join(client, company, user, "reader", email="reader@example.no")
+    url = f"/companies/{company}/documents"
+
+    def send(actor, name, seed):
+        return client.post(url, files={"file": (name, fake_jpeg(seed), "image/jpeg")}, headers=auth(actor))
+
+    other_doc = send(user, "privat.jpg", "annen").json()
+    own_doc = send(uploader, "egen.jpg", "egen").json()
+    assert [d["id"] for d in client.get(url, headers=auth(uploader)).json()] == [own_doc["id"]]
+    for suffix in ("", "/content"):
+        assert client.get(f"{url}/{other_doc['id']}{suffix}", headers=auth(uploader)).status_code == 404
+        assert client.get(f"{url}/{own_doc['id']}{suffix}", headers=auth(uploader)).status_code == 200
+    assert send(uploader, "kopi.jpg", "annen").json() == {"duplicate": True}
+    assert len(client.get(url, headers=auth(user)).json()) == 2
+    check = f"/companies/{company}/ai-selftest"
+    assert client.get(check, headers=auth(reader)).status_code == 403
+    assert client.post(check, headers=auth(reader)).status_code == 403
+    assert client.post(f"{url}/{own_doc['id']}/retry-ai", headers=auth(reader)).status_code == 403
+
+
 def test_auditor_reads_until_expiry(client, app_db, admin, company, user):
     soon = (datetime.now(UTC) + timedelta(days=30)).isoformat()
     r = client.post(f"/companies/{company}/invitations", json={"email": "r@example.no", "role": "auditor"},

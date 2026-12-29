@@ -79,7 +79,7 @@ def post(conn: Conn, company_id: UUID, actor: UUID, year: int, term: int, seen_h
     if not confirm:
         raise ValidationFailed("Bekreft MVA-oppgjøret", code="confirm_required")
     ledger.require_role(conn, company_id, actor, ledger.POSTING_ROLES)
-    conn.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"vat_term:{company_id}"])
+    ledger.lock_books(conn, company_id)
     current = get(conn, company_id, actor, year, term)
     if current["status"] == "posted":
         raise Conflict("MVA-oppgjøret for terminen er allerede bokført", code="settlement_exists")
