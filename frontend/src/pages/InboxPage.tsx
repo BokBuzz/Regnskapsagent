@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { CheckCheck, ChevronRight, Inbox, Loader2, PartyPopper, RefreshCw, X } from "lucide-react";
+import { CheckCheck, ChevronRight, Inbox, Loader2, PartyPopper, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
 import AiSelftest from "../components/AiSelftest";
-import { Amount, EmptyState, ErrorBox, Loading, Notice, PageHead, STATUS_LABEL, STATUS_TONE, StatusBadge } from "../components/ui";
+import { Amount, Avatar, EmptyState, ErrorBox, Loading, Notice, PageHead, STATUS_LABEL, STATUS_TONE, StatusBadge } from "../components/ui";
 import type { BulkResult, BulkSummary, DocumentRow, Proposal } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/money";
@@ -156,10 +156,15 @@ export default function InboxPage() {
       />
       <ErrorBox error={error ?? pending.error ?? manual.error ?? docs.error} />
       {!selecting && items.length > 0 && <div className="inbox-tools">
-        <input type="search" aria-label="Søk i bilag" placeholder="Søk etter leverandør eller tekst"
-          value={search} onChange={e => setSearch(e.target.value)} />
-        <button aria-pressed={exceptions} className={exceptions ? "primary" : "ghost"}
-          onClick={() => setExceptions(x => !x)}>Må sjekkes ({items.length - ready.length})</button>
+        <div className="inbox-search">
+          <Search size={18} aria-hidden />
+          <input type="search" aria-label="Søk i bilag" placeholder="Søk etter leverandør eller tekst"
+            value={search} onChange={e => setSearch(e.target.value)} />
+        </div>
+        <button aria-pressed={exceptions} className={exceptions ? "primary" : ""}
+          onClick={() => setExceptions(x => !x)}>
+          <SlidersHorizontal size={17} aria-hidden /> Må sjekkes ({items.length - ready.length})
+        </button>
       </div>}
       {duplicates.size > 0 && <Notice kind="warn"><strong>{duplicates.size} bilag kan være dobbeltregistrert.</strong> Sammenlign dato,
         beløp og kvitteringsnummer. Kontroller disse enkeltvis.</Notice>}
@@ -213,12 +218,12 @@ export default function InboxPage() {
         <EmptyState
           icon={waiting ? <Inbox size={34} /> : <PartyPopper size={34} />}
           title={waiting ? "Snart klart" : "Alt er kontrollert"}
-          action={<Link className="button primary" to={`/c/${cid}/opplasting`}>Last opp kvittering</Link>}
+          action={canRunAi && <Link className="button primary" to={`/c/${cid}/opplasting`}>Last opp kvittering</Link>}
         >
           Nye bilag dukker opp her når KI-en har lest dem.
         </EmptyState>
       ) : (
-        <div className="card list">
+        <div className="card list inbox-results">
           {visible.length === 0 && <p role="status">Ingen bilag passer til søket eller filteret.</p>}
           {visible.map((p) => {
             const name = p.extraction?.supplier_name ?? p.draft?.description ?? "Bilag uten forslag";
@@ -242,7 +247,7 @@ export default function InboxPage() {
                   )}
                 </span>
                 {p.extraction?.total_amount_ore != null && (
-                  <span className="amount" style={{ flex: "none", alignSelf: "flex-start", marginTop: 4 }}><Amount ore={p.extraction.total_amount_ore} /></span>
+                  <span className="amount"><Amount ore={p.extraction.total_amount_ore} kr /></span>
                 )}
               </>
             );
@@ -258,6 +263,7 @@ export default function InboxPage() {
             }
             return (
               <Link key={p.id} to={p.id} className="item">
+                <span aria-hidden><Avatar name={name} tone={duplicates.has(p.id) ? "honey" : "brand"} /></span>
                 {body}
                 <ChevronRight className="chev" size={18} />
               </Link>
