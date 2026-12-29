@@ -36,15 +36,15 @@ export default function MfaPage() {
   }
 
   return (
-    <main className="narrow stack">
-      <Logo />
-      <div className="row" style={{ marginTop: 24 }}>
-        <span className="avatar"><KeyRound size={20} /></span>
-        <h1>Tofaktor-innlogging</h1>
-      </div>
+    <main className="narrow stack mfa">
+      <Logo size={30} />
+      <header className="account-heading">
+        <KeyRound size={24} aria-hidden />
+        <h1>Bekreft <em>innloggingen</em></h1>
+      </header>
       {needsEnroll ? (
         <>
-          <p>Regnskapet ditt er beskyttet med en ekstra kode. Skann QR-koden med en autentiseringsapp
+          <p>Sett opp tofaktorinnlogging for å beskytte regnskapet ditt. Skann QR-koden med en autentiseringsapp
             (for eksempel Google Authenticator eller Microsoft Authenticator).</p>
           {enroll && (
             <div className="card stack">
@@ -59,7 +59,7 @@ export default function MfaPage() {
       <form className="card stack" onSubmit={submit}>
         <div>
           <label htmlFor="code">Kode</label>
-          <input id="code" style={{ fontSize: "1.5rem", letterSpacing: "0.3em", textAlign: "center" }} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required
+          <input id="code" className="mono" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" required
             value={code} onChange={(e) => setCode(e.target.value)} />
         </div>
         <ErrorBox error={error} />
