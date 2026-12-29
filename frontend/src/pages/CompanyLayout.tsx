@@ -1,11 +1,32 @@
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, BookCheck, Boxes, ChevronsUpDown, CalendarCheck, Camera, FolderKanban, FileText, Inbox, Landmark, LayoutDashboard, PieChart, Receipt, Users, Wallet } from "lucide-react";
-import { LogoMark } from "../components/ui";
+import {
+  ArrowLeft, BookCheck, Boxes, Building2, CalendarCheck, Camera, ChevronsUpDown, CircleHelp, FilePlus2,
+  FileText, FolderKanban, Inbox, Landmark, LayoutDashboard, PieChart, Receipt, Users, Wallet,
+} from "lucide-react";
+import { PageFinder, type MenuItem } from "../components/PageFinder";
+import { ErrorBox, Loading, LogoMark } from "../components/ui";
 import { AccountLink } from "../components/AccountLink";
 import { useAuth } from "../lib/auth";
 import { useLoad } from "../lib/useLoad";
 
 const ORG_FORM_LABEL: Record<string, string> = { ENK: "Enkeltpersonforetak", AS: "Aksjeselskap" };
+
+const DAILY: MenuItem[] = [
+  { path: "oversikt", label: "Oversikt", icon: LayoutDashboard, terms: "status økonomi resultat" },
+  { path: "innboks", label: "Til kontroll", icon: Inbox, terms: "innboks kvitteringer bilag" },
+  { path: "faktura", label: "Faktura", icon: FileText, terms: "kunder salg kreditnota" },
+  { path: "bank", label: "Bank", icon: Landmark, terms: "avstemming importer kontoutskrift" },
+  { path: "prosjekter", label: "Prosjekter", icon: FolderKanban },
+  { path: "lager", label: "Lager", icon: Boxes },
+];
+const BOOKS: MenuItem[] = [
+  { path: "bilag", label: "Bokførte bilag", icon: BookCheck, terms: "kvitteringer" },
+  { path: "rapport", label: "Saldobalanse", icon: PieChart, terms: "regnskap rapport konto" },
+  { path: "mva", label: "MVA-melding", icon: Receipt, terms: "merverdiavgift termin" },
+  { path: "lonn", label: "Lønnsarkiv", icon: Wallet, terms: "lønnsslipp" },
+  { path: "arsoppgjor", label: "Årsoppgjør", icon: CalendarCheck, terms: "årsavslutning" },
+  { path: "team", label: "Team", icon: Users, terms: "tilgang brukere" },
+];
 
 export default function CompanyLayout() {
   const { cid } = useParams();
@@ -16,7 +37,7 @@ function CompanyView() {
   const { cid = "" } = useParams();
   const { pathname } = useLocation();
   const { api } = useAuth();
-  const { data: company } = useLoad(() => api.company(cid), [api, cid]);
+  const { data: company, error, loading, reload } = useLoad(() => api.company(cid), [api, cid]);
   const firmId = company?.via_firm ?? null;
   const uploader = company?.role === "uploader";
   const { data: pending } = useLoad(
@@ -26,16 +47,27 @@ function CompanyView() {
   // «Regnskap» i bunnmenyen samler saldobalanse, bank, bokførte bilag, MVA og lønn.
   const inBooks = /\/(rapport|bilag|mva|lonn|bank|inngaende-balanse|saft|regler|team|prosjekter|lager|arsoppgjor)(\/|$)/.test(pathname);
 
+  // Vent med å vise meny og side til vi vet hvilken rolle brukeren har.
+  if (loading) return <main className="narrow"><Loading /></main>;
+  const onUpload = /\/opplasting\/?$/.test(pathname);
+  // Ved nettutfall må kunden fortsatt kunne åpne bilagskøen og hente lokale kopier.
+  if (!company && !onUpload) return (
+    <main className="narrow stack">
+      <ErrorBox error={error ?? "Fant ikke selskapet."} />
+      <div className="row"><button onClick={() => void reload()}>Prøv igjen</button><Link to="/">Tilbake</Link></div>
+    </main>
+  );
+
   // Opplasteren ser bare opplastingen, ikke regnskapet.
-  if (uploader && !pathname.endsWith("/opplasting")) return <Navigate to={`/c/${cid}/opplasting`} replace />;
-  if (uploader) {
+  if (uploader && !onUpload) return <Navigate to={`/c/${cid}/opplasting`} replace />;
+  if (uploader || !company) {
     return (
       <div className="shell uploader">
         <div>
           <header className="topbar">
             <div className="inner">
               <Link to="/" className="home-logo" aria-label="Bokbuzz, alle selskaper" style={{ display: "flex" }}><LogoMark size={28} /></Link>
-              <span className="company-chip"><span className="name">{company?.name}</span></span>
+              <span className="company-chip"><span className="name">{company?.name ?? "Bokbuzz"}</span></span>
               <AccountLink />
             </div>
           </header>
@@ -45,29 +77,35 @@ function CompanyView() {
     );
   }
 
+  const writer = ["owner", "accountant"].includes(company.role ?? "");
+  const books = BOOKS.filter(item => {
+    if (item.path === "lonn") return writer && !firmId;
+    if (item.path === "team") return writer;
+    return true;
+  });
+  const shortcuts: MenuItem[] = writer ? [
+    { path: "opplasting", label: "Nytt bilag", icon: Camera, terms: "last opp bilde kvittering" },
+    { path: "faktura/ny", label: "Ny faktura", icon: FilePlus2 },
+  ] : [];
+  const navItem = ({ path, label, icon: Icon }: MenuItem) => (
+    <NavLink key={path} to={path} className="nav">
+      <Icon size={18} aria-hidden />{label}
+      {path === "innboks" && count > 0 && <span className="count">{count}</span>}
+    </NavLink>
+  );
+
   return (
     <div className="shell">
       <aside className="sidebar" aria-label="Sidemeny">
-        <Link to="/" className="brand" title="Alle selskaper"><LogoMark size={28} /><span className="serif">Bokbuzz</span></Link>
+        <Link to="/" className="brand" title="Alle selskaper"><LogoMark size={34} /><span className="serif">Bokbuzz</span></Link>
         {firmId && <Link to={`/kontor/${firmId}`} className="nav back-to-firm"><ArrowLeft size={18} /> Alle kunder</Link>}
-        <Link to="opplasting" className="button primary capture-link"><Camera size={18} /> Nytt bilag</Link>
-        <NavLink to="oversikt" className="nav"><LayoutDashboard size={18} /> Oversikt</NavLink>
-        <NavLink to="innboks" className="nav"><Inbox size={18} /> Til kontroll{count ? <span className="count">{count}</span> : null}</NavLink>
-        <NavLink to="faktura" className="nav"><FileText size={18} /> Faktura</NavLink>
-        <NavLink to="bank" className="nav"><Landmark size={18} /> Bank</NavLink>
-        <NavLink to="prosjekter" className="nav"><FolderKanban size={18} /> Prosjekter</NavLink>
-        <NavLink to="lager" className="nav"><Boxes size={18} /> Lager</NavLink>
+        {writer && <NavLink to="opplasting" className="button capture-link"><Camera size={19} /> Nytt bilag</NavLink>}
+        {DAILY.map(navItem)}
         <div className="group">Regnskap</div>
-        <NavLink to="bilag" className="nav"><BookCheck size={18} /> Bokførte bilag</NavLink>
-        <NavLink to="rapport" className="nav"><PieChart size={18} /> Saldobalanse</NavLink>
-        <NavLink to="mva" className="nav"><Receipt size={18} /> MVA-melding</NavLink>
-        {company && !firmId && ["owner", "accountant"].includes(company.role ?? "") &&
-          <NavLink to="lonn" className="nav"><Wallet size={18} /> Lønnsarkiv</NavLink>}
-        <NavLink to="arsoppgjor" className="nav"><CalendarCheck size={18} /> Årsoppgjør</NavLink>
-        {(company?.role === "owner" || company?.role === "accountant") && (
-          <NavLink to="team" className="nav"><Users size={18} /> Team</NavLink>
-        )}
-        <div className="foot">Bokbuzz foreslår. Du bestemmer.</div>
+        {books.map(navItem)}
+        <div className="foot">
+          <Link to="/support" className="nav"><CircleHelp size={18} /> Hjelp og kontakt</Link>
+        </div>
       </aside>
 
       <div>
@@ -76,28 +114,31 @@ function CompanyView() {
             <Link to="/" className="home-logo" aria-label="Bokbuzz, alle selskaper" style={{ display: "flex" }}><LogoMark size={28} /></Link>
             {firmId ? <ClientSwitch cid={cid} firmId={firmId} /> : (
               <Link to="/" className="company-chip" title="Bytt selskap">
+                <span className="office-symbol"><Building2 size={19} aria-hidden /></span>
                 <span style={{ minWidth: 0 }}>
-                  <span className="name" style={{ display: "block" }}>{company?.name ?? " "}</span>
-                  <span className="form">{company ? ORG_FORM_LABEL[company.org_form] ?? company.org_form : " "}
-                    {company?.modules?.includes("taxi") ? " · Drosje" : ""}</span>
+                  <span className="name" style={{ display: "block" }}>{company.name}</span>
+                  <span className="form">{ORG_FORM_LABEL[company.org_form] ?? company.org_form}
+                    {company.modules?.includes("taxi") ? " · Drosje" : ""}</span>
                 </span>
+                <ChevronsUpDown size={15} className="muted switch-hint" aria-hidden />
               </Link>
             )}
+            <PageFinder items={[...DAILY, ...shortcuts, ...books]} />
             <AccountLink />
           </div>
         </header>
         <main className="page">
-          <Outlet />
+          <Outlet context={{ writer }} />
         </main>
       </div>
 
-      <nav className="tabs" aria-label="Hovedmeny">
+      <nav className={writer ? "tabs" : "tabs reader-tabs"} aria-label="Hovedmeny">
         <NavLink to="oversikt"><LayoutDashboard size={22} />Oversikt</NavLink>
         <NavLink to="innboks">
           <Inbox size={22} />Til kontroll
           {count ? <span className="count">{count}</span> : null}
         </NavLink>
-        <NavLink to="opplasting" className="capture"><Camera size={22} />Nytt bilag</NavLink>
+        {writer && <NavLink to="opplasting" className="capture"><Camera size={22} />Nytt bilag</NavLink>}
         <NavLink to="faktura"><FileText size={22} />Faktura</NavLink>
         <NavLink to="rapport" className={({ isActive }) => (isActive || inBooks ? "active" : "")}><PieChart size={22} />Regnskap</NavLink>
       </nav>
