@@ -20,22 +20,25 @@ MIGRATIONS_DIR = Path(os.environ.get("BOKBUZZ_MIGRATIONS_DIR")
 def migrate(url: str, directory: Path = MIGRATIONS_DIR) -> list[str]:
     applied: list[str] = []
     with psycopg.connect(url, autocommit=False) as conn:
+        conn.execute("select pg_advisory_xact_lock(4242424242)")
         conn.execute("create schema if not exists bokbuzz_meta")
         conn.execute(
             "create table if not exists bokbuzz_meta.schema_migrations ("
             " name text primary key, sha256 text not null, applied_at timestamptz not null default now())"
         )
-        conn.execute("select pg_advisory_xact_lock(4242424242)")
-        done = {r[0]: r[1] for r in conn.execute("select name, sha256 from bokbuzz_meta.schema_migrations")}
         conn.commit()
         for path in sorted(directory.glob("*.sql")):
             body = path.read_text(encoding="utf-8")
             digest = hashlib.sha256(body.encode()).hexdigest()
-            if path.name in done:
-                if done[path.name] != digest:
-                    raise RuntimeError(f"Migrasjonen {path.name} er endret etter at den ble kjørt")
-                continue
             with conn.transaction():
+                # En ny transaksjon må låse og lese på nytt, selv ved parallell utrulling.
+                conn.execute("select pg_advisory_xact_lock(4242424242)")
+                done = conn.execute("select sha256 from bokbuzz_meta.schema_migrations where name = %s",
+                                    [path.name]).fetchone()
+                if done is not None:
+                    if done[0] != digest:
+                        raise RuntimeError(f"Migrasjonen {path.name} er endret etter at den ble kjørt")
+                    continue
                 conn.execute(body)
                 conn.execute(
                     "insert into bokbuzz_meta.schema_migrations (name, sha256) values (%s, %s)",

@@ -1,5 +1,9 @@
 # Bokbuzz – selvbetjent regnskap for ENK og AS
 
+> **Før pilot** Les [kontrollene og driftskravene](docs/PILOTKONTROLL.md) før utrulling.
+> Denne versjonen krever blant annet verifisert fullmakt, tofaktor og filskanning i produksjon.
+> Lønn er begrenset til historikk utenfor testmiljøet.
+
 Kunden fører sitt eget regnskap, som i Fiken: KI foreslår dato, beløp, leverandør, konto og MVA,
 og kunden kontrollerer og bokfører hvert bilag selv. Kontoplanen settes ut fra selskapsformen
 (ENK eller AS), og bransjer som drosje legges til som valgfrie moduler.

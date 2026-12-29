@@ -23,11 +23,34 @@ describe("opplastingskø", () => {
     expect(await q.pending()).toEqual([]);
   });
 
-  it("fjerner filer serveren avviser", async () => {
-    const q = new UploadQueue(memoryStore(), async () => { throw new Error("Filtypen støttes ikke"); });
-    await q.add("c1", file("x.gif"));
-    expect(await q.flush()).toEqual({ sent: 0, failed: ["x.gif: Filtypen støttes ikke"] });
+  it.each([403, 404, 409, 413])("beholder bilaget ved %s og venter på kunden", async status => {
+    let calls = 0;
+    const q = new UploadQueue(memoryStore(), async () => {
+      if (++calls === 1) throw new ApiError(status, "rejected", "Avvist");
+    });
+    await q.add("c1", file("original.jpg"));
+    expect((await q.flush()).failed).toHaveLength(1);
+    await q.flush();
+    expect(calls).toBe(1);
+    expect((await q.pending())[0].data.size).toBe(1);
+    expect((await q.flush(true)).sent).toBe(1);
     expect(await q.pending()).toEqual([]);
+  });
+
+  it("bytter aldri eier eller selskap på lokale bilag", async () => {
+    const store = memoryStore();
+    const names: string[] = [];
+    const send = async (_: string, f: File) => names.push(f.name);
+    const a = new UploadQueue(store, send, "Ola", "c1");
+    await a.add("c1", file("min.jpg"));
+    await new UploadQueue(store, send).add("c1", file("ukjent.jpg"));
+    await new UploadQueue(store, send, "Kari", "c1").flush();
+    await new UploadQueue(store, send, "Ola", "c2").flush();
+    expect(names).toEqual([]);
+    expect(await a.legacyCount()).toBe(1);
+    await a.flush();
+    expect(names).toEqual(["min.jpg"]);
+    expect(await store.all()).toHaveLength(1);
   });
 
   it("sender bare én gang når flere prøver samtidig, og beholder bilaget ved utløpt innlogging", async () => {
@@ -56,4 +79,17 @@ describe("opplastingskø", () => {
     expect(fitWithin(4032, 3024)).toEqual({ w: 2400, h: 1800 });
     expect(fitWithin(1000, 800)).toEqual({ w: 1000, h: 800 });
   });
+});
+
+
+it("et direkte avvist bilde blir liggende til brukeren selv ber om ny sending", async () => {
+  let calls = 0;
+  const q = new UploadQueue(memoryStore(), async () => { calls++; }, "Ola", "c1");
+  await q.add("c1", file("kamera.jpg"), "Avvist ved opplasting");
+  await q.flush();
+  expect(calls).toBe(0);
+  expect((await q.pending())[0].problem).toBe("Avvist ved opplasting");
+  await q.flush(true);
+  expect(calls).toBe(1);
+  expect(await q.pending()).toEqual([]);
 });

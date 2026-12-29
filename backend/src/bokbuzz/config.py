@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     gcs_bucket: str | None = None
     max_upload_bytes: int = 15 * 1024 * 1024
     # Virusskanning med ClamAV (clamd). I Cloud Run kjører clamd som sidecar i arbeideren: localhost:3310.
+    # API-et kjører separat fra arbeideren og må vite om skanning er konfigurert.
+    document_scanner_configured: bool = False
     clamd_host: str | None = None
     clamd_port: int = 3310
     clamd_timeout_seconds: float = 60.0

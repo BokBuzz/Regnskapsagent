@@ -4,7 +4,7 @@ Arbeideren skanner hvert nytt bilag før KI leser det. Et infisert bilag settes 
 scan_status «infected», blir ikke lest av KI og kan ikke lastes ned. Filen blir liggende i bøtta, fordi
 bøtta har oppbevaringslås, men ingen kan hente den ut gjennom appen.
 
-Uten BOKBUZZ_CLAMD_HOST skannes ingenting, og bilaget får status «not_scanned». Svarer ikke clamd,
+I utvikling uten skanner får bilaget status «not_scanned». Mangler skanneren i produksjon eller svarer ikke clamd,
 feiler jobben og prøves igjen senere (bilaget venter i «pending»).
 """
 
@@ -38,6 +38,13 @@ class Scanner(Protocol):
 class NoScanner:
     def scan(self, data: bytes) -> ScanResult | None:
         return None
+
+
+class MissingScanner:
+    """En manglende skanner må ikke gi tillatelse til modellbehandling av kundebilag."""
+
+    def scan(self, data: bytes) -> ScanResult:
+        raise ScannerUnavailable("Bilaget venter på virusskanning. Kontakt brukerstøtte.")
 
 
 class ClamdScanner:
@@ -77,5 +84,6 @@ def build_scanner(host: str | None, port: int, timeout: float, environment: str)
     if host:
         return ClamdScanner(host, port, timeout)
     if environment == "prod":
-        log.warning("BOKBUZZ_CLAMD_HOST er ikke satt: bilag virusskannes ikke")
+        log.error("BOKBUZZ_CLAMD_HOST mangler. Bilag må vente på skanning.")
+        return MissingScanner()
     return NoScanner()

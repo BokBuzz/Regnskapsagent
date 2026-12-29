@@ -8,6 +8,11 @@ import { useLoad } from "../lib/useLoad";
 const ORG_FORM_LABEL: Record<string, string> = { ENK: "Enkeltpersonforetak", AS: "Aksjeselskap" };
 
 export default function CompanyLayout() {
+  const { cid } = useParams();
+  return <CompanyView key={cid} />;
+}
+
+function CompanyView() {
   const { cid = "" } = useParams();
   const { pathname } = useLocation();
   const { api } = useAuth();
@@ -56,7 +61,8 @@ export default function CompanyLayout() {
         <NavLink to="bilag" className="nav"><BookCheck size={18} /> Bokførte bilag</NavLink>
         <NavLink to="rapport" className="nav"><PieChart size={18} /> Saldobalanse</NavLink>
         <NavLink to="mva" className="nav"><Receipt size={18} /> MVA-melding</NavLink>
-        <NavLink to="lonn" className="nav"><Wallet size={18} /> Lønn</NavLink>
+        {company && !firmId && ["owner", "accountant"].includes(company.role ?? "") &&
+          <NavLink to="lonn" className="nav"><Wallet size={18} /> Lønnsarkiv</NavLink>}
         <NavLink to="arsoppgjor" className="nav"><CalendarCheck size={18} /> Årsoppgjør</NavLink>
         {(company?.role === "owner" || company?.role === "accountant") && (
           <NavLink to="team" className="nav"><Users size={18} /> Team</NavLink>

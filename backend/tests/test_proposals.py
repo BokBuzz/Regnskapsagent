@@ -181,7 +181,7 @@ def test_proposal_explains_why_account_and_vat_code(client, app_db, worker_db, s
     [p] = proposals(app_db, user, company)
     assert p["explanation"].startswith("Diesel 30 l er ført på 7000 Drivstoff og lading med MVA-kode 1")
     assert p["explanation"].endswith("KI-ens begrunnelse: Diesel er drivstoff til bilen.")
-    assert p["prompt_version"] == "receipt-nb-v4"
+    assert p["prompt_version"] == "receipt-nb-v5"
     assert "explanation" in default_schema_fields()
 
 

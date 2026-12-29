@@ -72,20 +72,29 @@ def _find_by_hash(conn: Conn, company_id: UUID, sha: str) -> dict | None:
     ).fetchone()
 
 
-def get_document(conn: Conn, company_id: UUID, document_id: UUID) -> dict:
+def get_document(conn: Conn, company_id: UUID, document_id: UUID, *, uploaded_by: UUID | None = None) -> dict:
     row = conn.execute(
-        "select * from bokbuzz.documents where company_id = %s and id = %s", [company_id, document_id]
+        "select * from bokbuzz.documents where company_id = %s and id = %s"
+        " and (%s::uuid is null or uploaded_by = %s)", [company_id, document_id, uploaded_by, uploaded_by]
     ).fetchone()
     if not row:
         raise NotFound("Dokumentet finnes ikke")
     return row
 
 
-def read_content(conn: Conn, storage: DocumentStorage, company_id: UUID, document_id: UUID) -> tuple[bytes, str]:
-    doc = get_document(conn, company_id, document_id)
-    if doc["scan_status"] == "infected":
-        raise Conflict("Filen er satt i karantene fordi virusskanningen fant skadelig innhold",
-                       code="quarantined")
+def require_scanned(status: str) -> None:
+    if status == "infected":
+        raise Conflict("Bilaget er satt i karantene.", code="quarantined")
+    if status != "clean":
+        raise Conflict("Bilaget venter på virusskanning. Prøv igjen senere eller kontakt brukerstøtte.",
+                       code="scan_required")
+
+
+def read_content(conn: Conn, storage: DocumentStorage, company_id: UUID, document_id: UUID,
+                 *, require_clean: bool = False, uploaded_by: UUID | None = None) -> tuple[bytes, str]:
+    doc = get_document(conn, company_id, document_id, uploaded_by=uploaded_by)
+    if require_clean or doc["scan_status"] == "infected":
+        require_scanned(doc["scan_status"])
     data = storage.get(doc["storage_key"])
     if hashlib.sha256(data).hexdigest() != doc["sha256"]:
         raise RuntimeError(f"Integritetsfeil: dokument {document_id} stemmer ikke med lagret hash")

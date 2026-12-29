@@ -14,10 +14,9 @@ import LoginPage from "./pages/LoginPage";
 import MfaPage from "./pages/MfaPage";
 import OpeningBalancePage from "./pages/OpeningBalancePage";
 import OverviewPage from "./pages/OverviewPage";
-import PayrollPage from "./pages/PayrollPage";
-import PayrollRunPage from "./pages/PayrollRunPage";
-import PayslipPage from "./pages/PayslipPage";
 import ProposalPage from "./pages/ProposalPage";
+import PayslipPage from "./pages/PayslipPage";
+import PayrollArchivePage from "./pages/PayrollArchivePage";
 import ReportPage from "./pages/ReportPage";
 import SaftPage from "./pages/SaftPage";
 import VendorRulesPage from "./pages/VendorRulesPage";
@@ -48,7 +47,7 @@ export default function App() {
   if (state.status === "signed_out") return <LoginPage />;
   if (state.status === "needs_mfa_enroll" || state.status === "needs_mfa_verify") return <MfaPage />;
   return (
-    <Routes>
+    <Routes key={state.userId}>
       <Route path="/" element={<CompaniesPage />} />
       <Route path="/konto" element={<AccountPage />} />
       <Route path="/invitasjon/:token" element={<AcceptInvitePage />} />
@@ -79,8 +78,8 @@ export default function App() {
         <Route path="prosjekter/:pid" element={<ProjectPage />} />
         <Route path="lager" element={<InventoryPage />} />
         <Route path="arsoppgjor" element={<YearEndPage />} />
-        <Route path="lonn" element={<PayrollPage />} />
-        <Route path="lonn/:rid" element={<PayrollRunPage />} />
+        <Route path="lonn" element={<PayrollArchivePage />} />
+        <Route path="lonn/:rid" element={<PayrollArchivePage />} />
         <Route path="lonn/:rid/slipp/:eid" element={<PayslipPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

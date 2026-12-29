@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { Download, Receipt, Send } from "lucide-react";
 import { Amount, ErrorBox, Loading, Notice, PageHead, YearSelect } from "../components/ui";
 import { VatSettlementCard } from "../components/VatSettlementCard";
@@ -25,11 +25,18 @@ export default function VatPage() {
   const { api } = useAuth();
   const company = useLoad(() => api.company(cid), [api, cid]);
   const annual = company.data?.vat_term === "annual";
-  const [year, setYear] = useState(() => (currentTerm() === 6 && new Date().getMonth() < 2
-    ? new Date().getFullYear() - 1 : new Date().getFullYear()));
-  const [term, setTerm] = useState(currentTerm());
+  const [search] = useSearchParams();
+  const targetYear = Number(search.get("year"));
+  const targetTerm = Number(search.get("term"));
+  const [chosenYear, setYear] = useState<number | null>(() =>
+    Number.isInteger(targetYear) && targetYear >= 2000 && targetYear <= 2100 ? targetYear : null);
+  // Velg siste avsluttede periode inntil brukeren velger et annet år.
+  const year = chosenYear ?? (new Date().getFullYear() - (annual || currentTerm() === 6 ? 1 : 0));
+  const [term, setTerm] = useState(Number.isInteger(targetTerm) && targetTerm >= 1 && targetTerm <= 6 ? targetTerm : currentTerm());
   const t = annual ? 1 : term;
-  const draft = useLoad(() => api.vatReturn(cid, year, t), [api, cid, year, t]);
+  const ready = !!company.data;
+  const draft = useLoad(() => ready ? api.vatReturn(cid, year, t) : Promise.resolve(null),
+    [api, cid, year, t, ready]);
   const [error, setError] = useState<string | null>(null);
 
   async function download() {
@@ -64,9 +71,10 @@ export default function VatPage() {
         </div>
       )}
 
+      <Notice>Utkast for egen kontroll. Kontroller tall og frister hos Skatteetaten. Ingenting er levert.</Notice>
       <ErrorBox error={error ?? draft.error ?? company.error} />
       {draft.loading || !d ? (
-        draft.error ? null : <Loading rows={3} />
+        draft.error || company.error ? null : <Loading rows={3} />
       ) : (
         <>
           <div className="tiles">
@@ -127,9 +135,8 @@ export default function VatPage() {
             </button>
             {!d.submission_available && (
               <Notice>
-                Innsending direkte fra Bokbuzz kommer når tilgangen fra Skatteetaten er på plass. Til da kan du
-                bruke tallene over i MVA-meldingen i Altinn. Du sender alltid selv, og ingenting sendes uten at du
-                bekrefter.
+                Bokbuzz sender ikke MVA-meldingen. Utkastet er ikke kontrollert mot alle reglene.
+                Lever i et godkjent system eller hos Skatteetaten der det er mulig.
               </Notice>
             )}
           </div>

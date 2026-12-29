@@ -34,8 +34,9 @@ def _run(worker_db, handlers, company):
         pass
 
 
-def test_permanent_ai_error_fails_once_and_is_shown_on_document(client, app_db, worker_db, storage,
-                                                                   company, user):
+def test_permanent_ai_error_fails_once_and_keeps_diagnostics_private(
+    client, app_db, worker_db, storage, company, user, admin,
+):
     doc_id = upload(client, company, user)
     broken = BrokenModel("lite", receipt())
     _run(worker_db, _handlers(storage, ModelRouter(broken, broken)), company)
@@ -43,7 +44,13 @@ def test_permanent_ai_error_fails_once_and_is_shown_on_document(client, app_db, 
     [doc] = [d for d in client.get(f"/companies/{company}/documents", headers=auth(user)).json()
              if d["id"] == doc_id]
     assert doc["status"] == "received" and doc["ai_status"] == "failed"
-    assert doc["ai_error"].startswith("KI-feil fra test-modell")
+    assert doc["ai_error"] == "Lesingen ble avbrutt. Prøv igjen."
+    assert "test-modell" not in doc["ai_error"]
+    result = admin.execute(
+        "select last_error from bokbuzz.jobs where company_id=%s and kind='extract_document'"
+        " and payload->>'document_id'=%s order by id desc limit 1", [company, str(doc_id)],
+    ).fetchone()
+    assert result["last_error"].startswith("KI-feil fra test-modell")
 
     # Etter at oppsettet er rettet, kan bilaget leses på nytt.
     r = client.post(f"/companies/{company}/documents/{doc_id}/retry-ai", headers=auth(user))
@@ -61,7 +68,9 @@ def test_selftest_reports_ok_and_failure(client, worker_db, storage, company, us
     assert client.get(f"/companies/{company}/ai-selftest", headers=auth(user)).json() is None
     assert client.post(f"/companies/{company}/ai-selftest", headers=auth(user)).status_code == 202
     assert client.get(f"/companies/{company}/ai-selftest", headers=auth(user)).json()["status"] == "queued"
+    assert client.post(f"/companies/{company}/ai-selftest", headers=auth(user)).status_code == 202
     _run(worker_db, _handlers(storage, ModelRouter(good, good)), company)
+    assert len(good.calls) == 4  # Samme jobb mens testen står i kø.
     res = client.get(f"/companies/{company}/ai-selftest", headers=auth(user)).json()
     assert res["status"] == "done" and res["report"].startswith("KI-en fungerer.")
     # Selvtesten bruker bare oppdiktede bilag: tekst og PDF.
@@ -72,7 +81,7 @@ def test_selftest_reports_ok_and_failure(client, worker_db, storage, company, us
     _run(worker_db, _handlers(storage, ModelRouter(broken, broken)), company)
     res = client.get(f"/companies/{company}/ai-selftest", headers=auth(user)).json()
     assert res["status"] == "failed"
-    assert res["report"].startswith("KI-en fungerer ikke") and "Modellen finnes ikke" in res["report"]
+    assert res["report"].startswith("KI-testen feilet") and "Modellen finnes ikke" not in res["report"]
 
 
 def test_synthetic_pdf_is_a_pdf():

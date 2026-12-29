@@ -571,6 +571,27 @@ def _record_payment(conn: Conn, *, company_id: UUID, actor: UUID | None, invoice
                  payload={"voucher_id": str(voucher_id), "amount_ore": amount_ore, "method": method})
 
 
+def require_open_kid_payment(conn: Conn, company_id: UUID, proposal: dict,
+                             corrected: VoucherDraft | None) -> None:
+    """Samme fakturalås som manuell betaling og kreditering, før godkjenning og bokføring."""
+    inv = _invoice(conn, company_id, proposal["invoice_id"], lock=True)
+    tx = conn.execute("select t.amount_ore, t.booking_date, t.reference, a.ledger_account"
+                      " from bokbuzz.bank_transactions t join bokbuzz.bank_accounts a on a.id=t.bank_account_id"
+                      " where t.company_id=%s and t.id=%s", [company_id, proposal["bank_transaction_id"]]).fetchone()
+    if (not tx or inv["status"] != "issued" or inv["kind"] != "invoice"
+            or not inv["kid"] or inv["kid"] != (tx["reference"] or "").strip()
+            or tx["amount_ore"] <= 0 or tx["booking_date"] < inv["issue_date"]
+            or _outstanding(conn, inv) != tx["amount_ore"]):
+        raise Conflict("Fakturaen eller restbeløpet er endret. Kontroller banklinjen på nytt.",
+                       code="payment_changed")
+    draft = corrected or VoucherDraft.model_validate(proposal["draft"])
+    expected = sorted([(tx["ledger_account"], tx["amount_ore"]), (RECEIVABLES, -tx["amount_ore"])])
+    if (draft.voucher_date != tx["booking_date"] or any(line.vat_code for line in draft.lines)
+            or sorted((line.account, line.amount_ore) for line in draft.lines) != expected):
+        raise Conflict("Banklinjen og føringen er forskjellige. Avvis forslaget og avstem på nytt.",
+                       code="payment_changed")
+
+
 def record_payment_from_proposal(conn: Conn, *, company_id: UUID, actor: UUID, proposal: dict,
                                  voucher_id: UUID) -> None:
     """Når kunden har bokført et innbetalingsforslag fra banken, kobles bilaget til fakturaen.
