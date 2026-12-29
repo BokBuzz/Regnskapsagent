@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowRight, Camera, CheckCircle2, CloudOff, FileUp, Lightbulb, XCircle } from "lucide-react";
 import { InstallHint } from "../components/InstallHint";
-import { ErrorBox, Notice, PageHead, StatusBadge, type Tone } from "../components/ui";
+import { ErrorBox, LogoMark, Notice, PageHead, StatusBadge, type Tone } from "../components/ui";
 import { docStep, stepLabels, whenSent } from "../lib/docStatus";
 import { useAuth } from "../lib/auth";
 import type { Api } from "../lib/api";
@@ -158,6 +158,9 @@ export default function UploadPage() {
         <span className="vf-corners" aria-hidden><i /><i /><i /><i /></span>
         <span className="vf-lens" aria-hidden>
           {busy ? <span className="spinner" /> : desk ? <FileUp size={30} strokeWidth={1.75} /> : <Camera size={30} strokeWidth={1.75} />}
+        </span>
+        <span className="vf-bill" aria-hidden>
+          <span><LogoMark size={28} /><i /><i /><i /></span>
         </span>
         <span className="vf-title">
           {busy ? <>Sender <em>…</em></> : desk ? <>Slipp bilag <em>her.</em></>

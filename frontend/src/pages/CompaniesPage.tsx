@@ -25,18 +25,15 @@ export default function CompaniesPage() {
   const first = own.length === 0 && myFirms.length === 0;
 
   return (
-    <main className="narrow stack">
+    <main className="narrow stack accounts">
       <div className="spread">
-        <Logo />
+        <Logo size={30} />
         <AccountLink />
       </div>
-      <div style={{ marginTop: 28 }}>
-        <div className="muted small" style={{ textTransform: "uppercase", letterSpacing: "0.14em", marginBottom: 10 }}>
-          {first ? "Steg 1 av 1" : "Dine regnskap"}
-        </div>
+      <header className="account-heading">
         <h1>{first ? <>Kom <em>i gang</em></> : <>Velg <em>regnskap</em></>}</h1>
-        {first && <p className="lede" style={{ marginTop: 12 }}>Det tar under ett minutt. Vi henter opplysningene fra Brønnøysund.</p>}
-      </div>
+      </header>
+      {first && <p className="lede">Søk opp firmaet ditt. Vi henter opplysningene fra Brønnøysundregistrene.</p>}
       <ErrorBox error={error ?? firms.error} />
       {myFirms.length > 0 && (
         <div className="card list">

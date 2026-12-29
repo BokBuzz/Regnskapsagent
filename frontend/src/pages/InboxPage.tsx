@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { CheckCheck, ChevronRight, Inbox, Loader2, PartyPopper, RefreshCw, X } from "lucide-react";
+import { CheckCheck, ChevronRight, Inbox, Loader2, PartyPopper, RefreshCw, Search, SlidersHorizontal, X } from "lucide-react";
 import AiSelftest from "../components/AiSelftest";
-import { Amount, EmptyState, ErrorBox, Loading, Notice, PageHead, STATUS_LABEL, STATUS_TONE, StatusBadge } from "../components/ui";
+import { Amount, Avatar, EmptyState, ErrorBox, Loading, Notice, PageHead, STATUS_LABEL, STATUS_TONE, StatusBadge } from "../components/ui";
 import type { BulkResult, BulkSummary, DocumentRow, Proposal } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/money";
@@ -27,9 +27,27 @@ export function bulkReady(p: Proposal): boolean {
     && p.validation_errors.length === 0;
 }
 
+/** Varsel, ikke bevis. Ingen automatisk avvisning av to like kjøp. */
+export function duplicateIds(items: Proposal[]): Set<string> {
+  const first = new Map<string, string>();
+  const result = new Set<string>();
+  for (const p of items) {
+    const name = p.extraction?.supplier_name?.trim().toLocaleLowerCase("nb-NO").replace(/\s+/g, " ");
+    const amount = p.extraction?.total_amount_ore;
+    if (!name || !p.draft?.voucher_date || amount == null) continue;
+    const key = JSON.stringify([name, p.draft.voucher_date, amount]);
+    const id = first.get(key);
+    if (id) { result.add(id); result.add(p.id); }
+    else first.set(key, p.id);
+  }
+  return result;
+}
+
 export default function InboxPage() {
   const { cid = "" } = useParams();
   const { api } = useAuth();
+  const company = useLoad(() => api.company(cid), [api, cid]);
+  const canRunAi = ["owner", "accountant"].includes(company.data?.role ?? "");
   const pending = useLoad(() => api.proposals(cid, "pending"), [api, cid]);
   const manual = useLoad(() => api.proposals(cid, "needs_manual"), [api, cid]);
   const docs = useLoad(() => api.documents(cid), [api, cid]);
@@ -43,7 +61,13 @@ export default function InboxPage() {
   const items = [...(pending.data ?? []), ...(manual.data ?? [])].sort((a, b) =>
     a.created_at.localeCompare(b.created_at),
   );
-  const ready = items.filter(bulkReady);
+  const duplicates = duplicateIds(items);
+  const ready = items.filter(p => bulkReady(p) && !duplicates.has(p.id));
+  const [search, setSearch] = useState("");
+  const [exceptions, setExceptions] = useState(false);
+  const visible = items.filter(p => (!exceptions || !bulkReady(p) || duplicates.has(p.id))
+    && [p.extraction?.supplier_name, p.draft?.description, p.draft?.voucher_date, p.extraction?.supplier_orgnr]
+      .join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   const quarantined = (docs.data ?? []).filter((d) => d.scan_status === "infected");
   const waiting = (docs.data ?? []).filter(aiWaiting).length;
   const failed = (docs.data ?? []).filter(aiFailed);
@@ -92,7 +116,7 @@ export default function InboxPage() {
   async function review() {
     setError(null); setBusy(true);
     try {
-      setSummary(await api.bulkReview(cid, [...selected]));
+      setSummary(await api.bulkReview(cid, ready.filter(p => selected.has(p.id)).map(p => p.id)));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -119,7 +143,7 @@ export default function InboxPage() {
         title={<>Til <em>kontroll</em></>}
         action={
           <div className="row" style={{ gap: 8 }}>
-            {ready.length > 1 && !selecting && (
+            {ready.length > 1 && !selecting && !search && !exceptions && (
               <button className="ghost" style={{ minHeight: 40 }} onClick={() => setSelecting(true)}>
                 <CheckCheck size={18} /> Velg flere
               </button>
@@ -130,7 +154,20 @@ export default function InboxPage() {
           </div>
         }
       />
-      <ErrorBox error={error ?? pending.error ?? manual.error} />
+      <ErrorBox error={error ?? pending.error ?? manual.error ?? docs.error} />
+      {!selecting && items.length > 0 && <div className="inbox-tools">
+        <div className="inbox-search">
+          <Search size={18} aria-hidden />
+          <input type="search" aria-label="Søk i bilag" placeholder="Søk etter leverandør eller tekst"
+            value={search} onChange={e => setSearch(e.target.value)} />
+        </div>
+        <button aria-pressed={exceptions} className={exceptions ? "primary" : ""}
+          onClick={() => setExceptions(x => !x)}>
+          <SlidersHorizontal size={17} aria-hidden /> Må sjekkes ({items.length - ready.length})
+        </button>
+      </div>}
+      {duplicates.size > 0 && <Notice kind="warn"><strong>{duplicates.size} bilag kan være dobbeltregistrert.</strong> Sammenlign dato,
+        beløp og kvitteringsnummer. Kontroller disse enkeltvis.</Notice>}
       {quarantined.length > 0 && (
         <Notice kind="error">
           <strong>{quarantined.length === 1 ? "Ett bilag" : `${quarantined.length} bilag`} er stoppet av virusskanningen</strong>
@@ -143,11 +180,11 @@ export default function InboxPage() {
           <strong>KI-en klarte ikke å lese {failed.length === 1 ? "ett bilag" : `${failed.length} bilag`}</strong>
           {" "}({failed.map((d) => d.original_filename ?? "uten navn").join(", ")}).
           {failed[0].ai_error && <div className="small" style={{ marginTop: 6, overflowWrap: "anywhere" }}>{failed[0].ai_error}</div>}
-          <div className="row" style={{ gap: 8, marginTop: 10 }}>
+          {canRunAi && <div className="row" style={{ gap: 8, marginTop: 10 }}>
             <button className="ghost" style={{ minHeight: 40 }} disabled={retrying} onClick={() => void retryFailed()}>
               <RefreshCw size={16} /> Prøv igjen
             </button>
-          </div>
+          </div>}
         </Notice>
       )}
       {waiting > 0 && (
@@ -155,7 +192,7 @@ export default function InboxPage() {
           <Loader2 size={18} className="spinner" style={{ border: 0 }} />
           <span>
             {waiting} bilag leses av KI-en.{" "}
-            {slow ? "Dette tar lenger tid enn vanlig. Bruk «Test KI-en» nederst for å se om KI-en svarer." : "Siden oppdateres av seg selv."}
+            {slow && canRunAi ? "Dette tar lenger tid enn vanlig. Bruk «Test KI-en» nederst for å se om KI-en svarer." : "Siden oppdateres av seg selv."}
           </span>
         </div>
       )}
@@ -175,19 +212,20 @@ export default function InboxPage() {
           <button className="icon" aria-label="Avbryt valg" title="Avbryt" onClick={stopSelecting}><X size={18} /></button>
         </div>
       )}
-      {pending.loading || manual.loading ? (
+      {pending.error || manual.error || docs.error ? null : pending.loading || manual.loading ? (
         <Loading />
       ) : items.length === 0 ? (
         <EmptyState
           icon={waiting ? <Inbox size={34} /> : <PartyPopper size={34} />}
           title={waiting ? "Snart klart" : "Alt er kontrollert"}
-          action={<Link className="button primary" to={`/c/${cid}/opplasting`}>Last opp kvittering</Link>}
+          action={canRunAi && <Link className="button primary" to={`/c/${cid}/opplasting`}>Last opp kvittering</Link>}
         >
           Nye bilag dukker opp her når KI-en har lest dem.
         </EmptyState>
       ) : (
-        <div className="card list">
-          {items.map((p) => {
+        <div className="card list inbox-results">
+          {visible.length === 0 && <p role="status">Ingen bilag passer til søket eller filteret.</p>}
+          {visible.map((p) => {
             const name = p.extraction?.supplier_name ?? p.draft?.description ?? "Bilag uten forslag";
             const body = (
               <>
@@ -197,6 +235,9 @@ export default function InboxPage() {
                     {p.draft ? formatDate(p.draft.voucher_date) : "Mangler opplysninger"}
                     {p.draft?.description && !p.draft.description.startsWith(name) ? ` · ${p.draft.description}` : ""}
                   </span>
+                  {duplicates.has(p.id) && <span style={{ display: "block", marginTop: 8 }}>
+                    <StatusBadge tone="warn">Mulig duplikat</StatusBadge>
+                  </span>}
                   {(p.status !== "pending" || p.warnings.length > 0) && (
                     <span style={{ display: "block", marginTop: 8 }}>
                       {p.status !== "pending"
@@ -206,12 +247,12 @@ export default function InboxPage() {
                   )}
                 </span>
                 {p.extraction?.total_amount_ore != null && (
-                  <span className="amount" style={{ flex: "none", alignSelf: "flex-start", marginTop: 4 }}><Amount ore={p.extraction.total_amount_ore} /></span>
+                  <span className="amount"><Amount ore={p.extraction.total_amount_ore} kr /></span>
                 )}
               </>
             );
             if (selecting) {
-              const ok = bulkReady(p);
+              const ok = bulkReady(p) && !duplicates.has(p.id);
               return (
                 <label key={p.id} className={`item check select-item${ok ? "" : " disabled"}`}>
                   <input type="checkbox" checked={selected.has(p.id)} disabled={!ok}
@@ -222,6 +263,7 @@ export default function InboxPage() {
             }
             return (
               <Link key={p.id} to={p.id} className="item">
+                <span aria-hidden><Avatar name={name} tone={duplicates.has(p.id) ? "honey" : "brand"} /></span>
                 {body}
                 <ChevronRight className="chev" size={18} />
               </Link>
@@ -229,7 +271,7 @@ export default function InboxPage() {
           })}
         </div>
       )}
-      {(failed.length > 0 || slow || items.length === 0) && <AiSelftest cid={cid} />}
+      {canRunAi && (failed.length > 0 || slow || items.length === 0) && <AiSelftest cid={cid} />}
     </div>
   );
 }

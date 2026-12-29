@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { Download, Receipt, Send } from "lucide-react";
 import { Amount, ErrorBox, Loading, Notice, PageHead, YearSelect } from "../components/ui";
 import { VatSettlementCard } from "../components/VatSettlementCard";
@@ -25,9 +25,15 @@ export default function VatPage() {
   const { api } = useAuth();
   const company = useLoad(() => api.company(cid), [api, cid]);
   const annual = company.data?.vat_term === "annual";
-  const [year, setYear] = useState(() => (currentTerm() === 6 && new Date().getMonth() < 2
-    ? new Date().getFullYear() - 1 : new Date().getFullYear()));
-  const [term, setTerm] = useState(currentTerm());
+  // En lenke fra fristkortet åpner året og terminen kunden faktisk trykket på.
+  const [search] = useSearchParams();
+  const now = new Date().getFullYear();
+  const targetYear = Number(search.get("year"));
+  const targetTerm = Number(search.get("term"));
+  const linked = Number.isInteger(targetYear) && targetYear >= now - 2 && targetYear <= now
+    && Number.isInteger(targetTerm) && targetTerm >= 1 && targetTerm <= 6;
+  const [year, setYear] = useState(() => linked ? targetYear : now - (currentTerm() === 6 ? 1 : 0));
+  const [term, setTerm] = useState(() => linked ? targetTerm : currentTerm());
   const t = annual ? 1 : term;
   const draft = useLoad(() => api.vatReturn(cid, year, t), [api, cid, year, t]);
   const [error, setError] = useState<string | null>(null);

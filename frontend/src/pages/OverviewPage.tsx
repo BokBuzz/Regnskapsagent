@@ -1,162 +1,205 @@
-import { Link, useParams } from "react-router-dom";
-import { CalendarClock, Camera, ChevronRight, FileUp, Info, PartyPopper } from "lucide-react";
-import { Amount, ErrorBox, PageHead, StatusBadge, type Tone } from "../components/ui";
+import { useState } from "react";
+import { Link, useOutletContext, useParams } from "react-router-dom";
+import {
+  ArrowRight, CalendarDays, CheckCheck, ChevronDown, ChevronRight, CircleAlert, CircleCheck,
+  FilePlus2, FileQuestion, FileUp, Inbox, Landmark, ListChecks, PenLine, Receipt, Wallet,
+} from "lucide-react";
+import { Amount, ErrorBox, StatusBadge, type Tone } from "../components/ui";
 import { MonthChart } from "../components/MonthChart";
 import type { Overview } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { formatDate, formatDateLong, monthShort } from "../lib/money";
+import { formatDate, formatDateLong, formatOre, monthShort } from "../lib/money";
 import { useLoad } from "../lib/useLoad";
+import "./overview.css";
 
-/**
- * Oversikt for eieren: hva som er trygt å bruke, hva som venter, frister og året så langt.
- * Bare lesing. Tallene kommer fra hovedboken via /overview.
- */
 export default function OverviewPage() {
   const { cid = "" } = useParams();
   const { api } = useAuth();
-  const { data, error, loading } = useLoad(() => api.overview(cid), [api, cid]);
+  const { writer } = useOutletContext<{ writer: boolean }>();
+  const { data, error, loading, reload } = useLoad(() => api.overview(cid), [api, cid]);
 
   return (
-    <div className="stack">
-      <PageHead eyebrow={data ? `Per ${formatDateLong(data.as_of)}` : "Oversikt"} title={<>Status <em>i dag</em></>} />
-      <ErrorBox error={error} />
-      {loading || !data ? <OverviewSkeleton /> : <OverviewBody cid={cid} d={data} />}
-    </div>
-  );
-}
-
-function OverviewSkeleton() {
-  return (
-    <div className="ov-grid" aria-busy="true" aria-label="Laster">
-      <div className="skeleton" style={{ height: 320 }} />
-      <div className="stack-sm">
-        <div className="skeleton" style={{ height: 150 }} />
-        <div className="skeleton" style={{ height: 150 }} />
-      </div>
-    </div>
-  );
-}
-
-function OverviewBody({ cid, d }: { cid: string; d: Overview }) {
-  const s = d.safe_to_spend;
-  const shown = s.reserves.filter((r) => r.amount_ore > 0);
-  const total = Math.max(1, Math.max(0, s.available_ore) + s.reserved_ore);
-  const empty = s.cash_ore === 0 && s.reserved_ore === 0 && d.year.income_ore === 0 && d.year.costs_ore === 0;
-
-  return (
-    <div className="ov-grid">
-      <section className="sts" aria-labelledby="sts-title">
-        <div>
-          <div id="sts-title" className="eyebrow">Trygt å bruke</div>
-          <div style={{ marginTop: 10 }}><Amount ore={s.available_ore} size="xl" kr /></div>
-          <div className="of" style={{ marginTop: 8 }}>
-            av <Amount ore={s.cash_ore} kr /> på konto, etter at {shown.length ? "det som tilhører andre" : "ingenting"} er satt av.
-          </div>
-        </div>
-        <div className="sts-bar" role="img"
-          aria-label={`${Math.round((Math.max(0, s.available_ore) / total) * 100)} prosent er trygt å bruke`}>
-          {s.available_ore > 0 && <span className="free" style={{ width: `${(s.available_ore / total) * 100}%` }} />}
-          {s.reserved_ore > 0 && <span className="res" style={{ width: `${(s.reserved_ore / total) * 100}%` }} />}
-        </div>
-        <div className="sts-list">
-          <div className="r"><span>På bankkonto</span><Amount ore={s.cash_ore} /></div>
-          {shown.map((r) => (
-            <div className="r" key={r.key}>
-              <span>− {r.label}</span>
-              <Amount ore={r.amount_ore} signed={false} />
-            </div>
-          ))}
-          <div className="r total"><span>Trygt å bruke</span><Amount ore={s.available_ore} /></div>
-        </div>
-        <p className="sts-note">
-          <Info size={13} style={{ verticalAlign: "-2px", marginRight: 4 }} aria-hidden />
-          Skatten er et anslag ({(s.tax_rate_bp / 100).toLocaleString("nb-NO")} % av resultatet hittil i år
-          {d.org_form === "ENK" ? ", inkludert trygdeavgift og trinnskatt grovt regnet" : ""}). Ikke en skatteberegning.
-          {s.vat_receivable_ore > 0 && <> Du har <Amount ore={s.vat_receivable_ore} kr /> MVA til gode, som ikke er regnet med.</>}
-          {s.available_ore < 0 && <> Du har satt av mer enn du har på konto.</>}
-        </p>
-      </section>
-
-      <div className="stack">
-        <section className="card stack-sm">
-          <div className="section-title"><h2>Venter <em>på deg</em></h2></div>
-          <Tasks cid={cid} t={d.tasks} />
-        </section>
-        <section className="card">
-          <div className="section-title"><h2>Neste <em>frister</em></h2></div>
-          {d.deadlines.length === 0 ? (
-            <p className="muted" style={{ paddingTop: 8 }}>Ingen frister de neste månedene.</p>
-          ) : d.deadlines.map((x) => <Deadline key={x.kind} cid={cid} x={x} />)}
-        </section>
-      </div>
-
-      <section className="card stack span-2">
-        <div className="section-title">
-          <h2>Året <em>så langt</em></h2>
-          <Link className="muted small" to={`/c/${cid}/rapport`}>Saldobalanse</Link>
-        </div>
-        {empty ? (
-          <div className="row muted" style={{ gap: 10 }}>
-            <PartyPopper size={18} aria-hidden /> Ingen bokføringer ennå i {d.year.year}. Last opp første kvittering for å komme i gang.
-          </div>
-        ) : (
-          <>
-            <div className="tiles year-tiles">
-              <div className="tile"><div className="label">Inntekter</div><div className="value"><Amount ore={d.year.income_ore} /></div></div>
-              <div className="tile"><div className="label">Kostnader</div><div className="value"><Amount ore={d.year.costs_ore} /></div></div>
-              <div className="tile"><div className="label">Resultat</div><div className="value"><Amount ore={d.year.result_ore} /></div></div>
-            </div>
-            <MonthChart months={d.year.months} year={d.year.year} />
-          </>
+    <div className="overview">
+      <div className="overview-heading">
+        <h1>Status <em>i dag</em></h1>
+        {data && (
+          <time dateTime={data.as_of}><CalendarDays size={16} aria-hidden />{formatDateLong(data.as_of)}</time>
         )}
-        <div className="quick">
-          <Link className="button primary" to={`/c/${cid}/opplasting`}><Camera size={18} /> Nytt bilag</Link>
-          <Link className="button" to={`/c/${cid}/bank`}><FileUp size={18} /> Importer kontoutskrift</Link>
+      </div>
+      <ErrorBox error={error} />
+      {error && <button onClick={() => void reload()}>Prøv igjen</button>}
+      {loading ? (
+        <div className="overview-loading" aria-busy="true" aria-label="Laster oversikt">
+          <div className="skeleton" /><div className="skeleton" />
         </div>
-      </section>
+      ) : data && <OverviewBody cid={cid} d={data} writer={writer} />}
     </div>
+  );
+}
+
+export function OverviewBody({ cid, d, writer }: { cid: string; d: Overview; writer: boolean }) {
+  const tasks = d.tasks;
+  const missing = tasks.missing_documents + tasks.to_review + tasks.needs_manual + tasks.bank_matches;
+  const empty = d.safe_to_spend.cash_ore === 0 && d.safe_to_spend.reserved_ore === 0 &&
+    d.year.income_ore === 0 && d.year.costs_ore === 0 && !d.year.months.some(m => m.result_ore);
+  const deadlines = d.deadlines;
+  const payroll = deadlines.some(x => x.kind !== "vat_return");
+  return (
+    <>
+      <Balance cid={cid} d={d} missing={missing} />
+      <div className="overview-columns">
+        <div className="overview-inbox">
+          <Tasks cid={cid} t={tasks} />
+          <section className="ov-panel ov-deadline" aria-labelledby="deadline-title">
+            <h2 id="deadline-title">Neste <em>{payroll ? "frister" : "MVA-frist"}</em></h2>
+            {deadlines.length === 0 ? (
+              <p className="muted small">Ingen MVA-frist å vise. Sjekk andre frister separat.</p>
+            ) : deadlines.map(x => <Deadline key={x.kind + x.due} cid={cid} x={x} />)}
+          </section>
+        </div>
+        <section className="ov-panel year-view" aria-labelledby="year-heading">
+          <div className="ov-heading">
+            <h2 id="year-heading">Året <em>så langt</em></h2>
+            <Link to={`/c/${cid}/rapport`} className="ov-more">Saldobalanse <ArrowRight size={16} /></Link>
+          </div>
+          {empty ? (
+            <div className="year-start">
+              <span className="action-icon"><Receipt size={23} aria-hidden /></span>
+              <h3>Her får du oversikten for {d.year.year}</h3>
+              <p>Inntekter, kostnader og resultat vises etter første bokføring.</p>
+              {writer && <Link className="button primary" to={`/c/${cid}/opplasting`}>Last opp første bilag <ArrowRight size={16} /></Link>}
+            </div>
+          ) : (
+            <>
+              <dl className="year-totals">
+                <div><dt>Inntekter</dt><dd><Amount ore={d.year.income_ore} /></dd></div>
+                <div><dt>Kostnader</dt><dd><Amount ore={d.year.costs_ore} /></dd></div>
+                <div><dt>Resultat</dt><dd><Amount ore={d.year.result_ore} /></dd></div>
+              </dl>
+              <MonthChart months={d.year.months} year={d.year.year} />
+            </>
+          )}
+        </section>
+      </div>
+      {writer && <nav aria-label="Snarveier" className="ov-shortcuts">
+        <Link to={`/c/${cid}/opplasting`}><Receipt size={18} /> Nytt bilag</Link>
+        <Link to={`/c/${cid}/faktura/ny`}><FilePlus2 size={18} /> Ny faktura</Link>
+        <Link to={`/c/${cid}/bank`}><FileUp size={18} /> Importer kontoutskrift</Link>
+      </nav>}
+    </>
+  );
+}
+
+function Balance({ cid, d, missing }: { cid: string; d: Overview; missing: number }) {
+  const s = d.safe_to_spend;
+  const [open, setOpen] = useState(false);
+  const digits = formatOre(s.available_ore).length;
+  const inbox = d.tasks.to_review + d.tasks.needs_manual > 0;
+  return (
+    <section aria-labelledby="balance-title" className="balance">
+      <div className="balance-sky">
+        <h2 id="balance-title"><Wallet size={18} aria-hidden /> Beregnet rest</h2>
+        <div className={`balance-value${digits > 15 ? " very-long" : digits > 11 ? " long" : ""}`}>
+          <Amount ore={s.available_ore} size="xl" kr />
+        </div>
+        <p className="balance-context">
+          {s.available_ore < 0 ? "Anslaget er negativt. Sjekk avsetninger og innbetalinger."
+            : "Anslag etter avsetninger. Sjekk nettbanken før bruk."}
+        </p>
+        <div className="balance-controls">
+          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="calculation">
+            {open ? "Skjul beregning" : "Vis beregning"} <ChevronDown size={16} aria-hidden />
+          </button>
+          {missing > 0 && (
+            <Link to={`/c/${cid}/${inbox ? "innboks" : "bank"}`}>
+              <span>{missing} {missing === 1 ? "oppgave" : "oppgaver"} kan påvirke beløpet</span>
+              <ChevronRight size={15} aria-hidden />
+            </Link>
+          )}
+        </div>
+      </div>
+      <div className="balance-detail" id="calculation" hidden={!open}>
+        <dl>
+          <div><dt>Bokført bank og kontanter</dt><dd><Amount ore={s.cash_ore} /></dd></div>
+          {s.reserves.filter(r => r.amount_ore > 0).map(r => (
+            <div key={r.key}><dt>{r.label}</dt><dd>− <Amount ore={r.amount_ore} /></dd></div>
+          ))}
+          <div><dt>Rest etter avsetninger</dt><dd><Amount ore={s.available_ore} kr /></dd></div>
+        </dl>
+        <div className="calculation-notes">
+          <h3>Slik beregnes anslaget</h3>
+          <p>Fra bokført bank og kontanter trekker vi {formatOre(s.reserved_ore)} kr i avsetninger.</p>
+          <p>
+            Skatteanslaget bruker {(s.tax_rate_bp / 100).toLocaleString("nb-NO")} % av positivt resultat hittil i år.
+            Vi tar også med bokført skattegjeld.
+            {d.org_form === "ENK" && " Personlig skatt kan bli høyere. Sjekk forskuddsskatten din."}
+          </p>
+          {s.vat_receivable_ore > 0 && <p>Du har <Amount ore={s.vat_receivable_ore} kr /> MVA til gode. Dette er ikke regnet med.</p>}
+          {s.available_ore < 0 && <p>Kontroller avsetninger og uregistrerte innbetalinger mot nettbanken.</p>}
+        </div>
+      </div>
+    </section>
   );
 }
 
 function Tasks({ cid, t }: { cid: string; t: Overview["tasks"] }) {
-  const items: { n: number; label: string; to: string; tone: Tone }[] = [
-    { n: t.to_review, label: "Til kontroll", to: "innboks", tone: "info" },
-    { n: t.needs_manual, label: "Må fylles ut", to: "innboks", tone: "warn" },
-    { n: t.bank_matches, label: "Koblinger å bekrefte", to: "bank", tone: "ai" },
-    { n: t.missing_documents, label: "Mangler bilag", to: "bank", tone: "danger" },
-    { n: t.overdue_invoices, label: "Forfalte fakturaer", to: "faktura", tone: "danger" },
+  const [all, setAll] = useState(false);
+  const items = [
+    { n: t.overdue_invoices, label: "Forfalte fakturaer", to: "faktura", icon: CircleAlert, tone: "late" },
+    { n: t.to_review, label: "Bilag til kontroll", to: "innboks", icon: Inbox, tone: "inbox" },
+    { n: t.needs_manual, label: "Må fylles ut", to: "innboks", icon: PenLine, tone: "manual" },
+    { n: t.bank_matches, label: "Koblinger å bekrefte", to: "bank", icon: Landmark, tone: "bank" },
+    { n: t.missing_documents, label: "Mangler bilag", to: "bank", icon: FileQuestion, tone: "manual" },
   ];
-  if (items.every((i) => i.n === 0)) {
-    return <div className="row" style={{ gap: 10, paddingTop: 6 }}><StatusBadge tone="ok">Alt er à jour</StatusBadge></div>;
-  }
+  const pending = items.filter(item => item.n > 0);
+  const total = pending.reduce((n, item) => n + item.n, 0);
+  const ordered = all ? [...pending, ...items.filter(item => item.n === 0)] : pending;
+
   return (
-    <ul className="task-list">
-      {items.map((i) => (
-        <li key={i.label}>
-          <Link className={`t-${i.n === 0 ? "zero" : i.tone}`} to={`/c/${cid}/${i.to}`}>
-            <span className="grow">{i.label}</span>
-            <span className="n">{i.n}</span>
-            <ChevronRight size={18} className="chev" aria-hidden />
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <section className="ov-panel tasks" aria-labelledby="tasks-title">
+      <div className="ov-heading">
+        <h2 id="tasks-title">Venter <em>på deg</em></h2>
+        {total > 0 && <span className="task-total" aria-label={`${total} åpne`}>{total}</span>}
+      </div>
+      {total === 0 && !all && (
+        <div className="all-done"><CheckCheck size={19} /> Ingen åpne oppgaver</div>
+      )}
+      <ul id="task-categories">
+        {ordered.map(({ n, label, to, icon: Icon, tone }) => (
+          <li key={label}>
+            <Link to={`/c/${cid}/${to}`}>
+              <span className={`action-icon ${n ? tone : "done"}`} aria-hidden>{n ? <Icon size={19} /> : <CircleCheck size={18} />}</span>
+              <span className="grow">{label}</span>
+              <strong>{n}</strong><ChevronRight size={16} aria-hidden />
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {pending.length < items.length && (
+        <button type="button" aria-controls="task-categories" aria-expanded={all} onClick={() => setAll(!all)}>
+          <ListChecks size={16} aria-hidden />{all ? "Vis bare åpne" : "Vis alle kategorier"}<ChevronDown size={15} aria-hidden />
+        </button>
+      )}
+    </section>
   );
 }
 
 function Deadline({ cid, x }: { cid: string; x: Overview["deadlines"][number] }) {
   const [, m, day] = x.due.split("-").map(Number);
   const tone: Tone = x.days_left <= 7 ? "danger" : x.days_left <= 21 ? "warn" : "neutral";
-  const when = x.days_left === 0 ? "i dag" : x.days_left === 1 ? "i morgen" : `om ${x.days_left} dager`;
-  const to = x.kind === "vat_return" ? `/c/${cid}/mva` : `/c/${cid}/lonn`;
+  const when = x.days_left < 0 ? "Frist passert" : x.days_left === 0 ? "I dag"
+    : x.days_left === 1 ? "I morgen" : `Om ${x.days_left} dager`;
+  const vatPath = x.year && x.term ? `mva?year=${x.year}&term=${x.term}` : "mva";
+  const to = `/c/${cid}/${x.kind === "vat_return" ? vatPath : "lonn"}`;
   return (
-    <Link className="deadline" to={to} style={{ textDecoration: "none", color: "inherit" }}>
-      <span className="cal-chip" aria-hidden><span className="m">{monthShort(m)}</span><span className="d">{day}</span></span>
+    <Link className="due-row" to={to}>
+      <span className="due-calendar" aria-hidden><span>{monthShort(m)}</span>{day}</span>
       <span className="grow">
-        <span style={{ display: "block", fontWeight: 650 }}>{x.title}</span>
-        <span className="muted small">{x.detail} · frist {formatDate(x.due)}</span>
+        <strong>{x.title}</strong>
+        <span className="due-period">{x.detail}</span>
+        <span className="due-date"><time dateTime={x.due}>{formatDate(x.due)}</time> <StatusBadge tone={tone}>{when}</StatusBadge></span>
       </span>
-      <StatusBadge tone={tone} icon={<CalendarClock size={12} aria-hidden />}>{when}</StatusBadge>
+      <ChevronRight size={17} aria-hidden />
     </Link>
   );
 }

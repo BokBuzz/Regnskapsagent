@@ -1,24 +1,39 @@
 import { useState, type FormEvent } from "react";
-import { Camera, CheckCheck, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
 import { ErrorBox, Logo, Notice } from "../components/ui";
 import { useAuth } from "../lib/auth";
+import "./login.css";
 
 export default function LoginPage() {
   const auth = useAuth();
   const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [shown, setShown] = useState(false);
   const [token, setToken] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const existing = mode === "in";
+
+  function switchMode(next: typeof mode) {
+    if (mode === next) return;
+    setMode(next);
+    setShown(false);
+    setPassword("");
+    setError(null);
+    setInfo(null);
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy) return;
+    setInfo(null);
     setError(null);
     setBusy(true);
+    setShown(false);
     try {
-      if (mode === "in") await auth.signIn(email, password);
+      if (existing) await auth.signIn(email, password);
       else setInfo((await auth.signUp(email, password)) || null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -27,27 +42,18 @@ export default function LoginPage() {
     }
   }
 
-  const hero = (
-    <header className="hero">
-      <div className="stack">
-        <Logo />
-        <h1 style={{ marginTop: 40 }}>Regnskap.<br /><em>Endelig enkelt.</em></h1>
-        <p className="lede">Regnskapsprogram for enkeltpersonforetak og aksjeselskap.</p>
-        <p className="lede">Du tar bildet. KI-en gjør forarbeidet. Du bokfører.</p>
-        <div className="dusk-card">
-          <span className="mono">Bilag B1 · 625,00 kr</span>
-          <span className="serif">Kvittering.<br /><em>Bokført.</em></span>
+  return (
+    <div className="login-layout">
+      <header className="login-landscape">
+        <Logo size={38} light />
+        <div>
+          <h1>Ditt regnskap.<br /><em>Din kontroll.</em></h1>
+          <p>Ta bilde av bilaget. Bokbuzz foreslår konto og MVA. Du velger hva som bokføres.</p>
         </div>
-      </div>
-    </header>
-  );
-
-  if (auth.mode === "dev") {
-    return (
-      <>
-        {hero}
-        <main className="narrow stack">
-          <div className="card stack">
+      </header>
+      <main className="login-main">
+        {auth.mode === "dev" ? (
+          <div className="stack">
             <Notice kind="warn">Lokal modus. Lag et token med <code>python -m bokbuzz.devtoken</code>.</Notice>
             <div>
               <label htmlFor="tok">Utviklertoken</label>
@@ -57,53 +63,57 @@ export default function LoginPage() {
               Logg inn
             </button>
           </div>
-        </main>
-      </>
-    );
-  }
-
-  return (
-    <>
-      {hero}
-      <main className="narrow stack">
-        <form className="card stack" onSubmit={submit}>
-          <div className="seg login-seg" role="tablist" aria-label="Logg inn eller opprett konto">
-            <button type="button" role="tab" aria-selected={mode === "in"} className={mode === "in" ? "on" : ""}
-              onClick={() => { setMode("in"); setError(null); }}>Logg inn</button>
-            <button type="button" role="tab" aria-selected={mode === "up"} className={mode === "up" ? "on" : ""}
-              onClick={() => { setMode("up"); setError(null); }}>Ny bruker</button>
-          </div>
-          <h2>{mode === "in" ? <>Logg <em>inn</em></> : <>Opprett <em>konto</em></>}</h2>
-          <div>
-            <label htmlFor="email">E-post</label>
-            <input id="email" type="email" autoComplete="email" placeholder="navn@firma.no" required value={email}
-              onChange={(e) => setEmail(e.target.value)} />
-          </div>
-          <div>
-            <label htmlFor="pw">Passord</label>
-            <input id="pw" type="password" required minLength={mode === "up" ? 12 : 1}
-              autoComplete={mode === "in" ? "current-password" : "new-password"} value={password}
-              onChange={(e) => setPassword(e.target.value)} />
-            {mode === "up" && <p className="muted small" style={{ marginTop: 6 }}>Minst 12 tegn.</p>}
-          </div>
-          <ErrorBox error={error} />
-          {info && <Notice kind="ok">{info}</Notice>}
-          <button className="primary block" type="submit" disabled={busy}>
-            {mode === "in" ? "Logg inn" : "Opprett konto"}
-          </button>
-        </form>
-        <div className="steps">
-          <div className="step"><b>1</b><span className="grow">Ta bilde av kvitteringen</span><Camera size={20} /></div>
-          <div className="step"><b>2</b><span className="grow">KI-en foreslår konto og MVA</span><Sparkles size={20} /></div>
-          <div className="step"><b>3</b><span className="grow">Du kontrollerer og bokfører</span><CheckCheck size={20} /></div>
-        </div>
-        <p className="muted small row" style={{ gap: 8 }}>
-          <ShieldCheck size={16} /> Data lagres i EU. Tofaktor-innlogging er påkrevd.
-        </p>
-        <p className="muted small legal-links">
-          <a href="/personvern">Personvern</a> · <a href="/vilkar">Vilkår</a> · <a href="/databehandleravtale">Databehandleravtale</a>
-        </p>
+        ) : (
+          <>
+            <form onSubmit={submit} aria-busy={busy}>
+              <div>
+                <h2>{existing ? <>Velkommen <em>tilbake</em></> : <>Opprett <em>konto</em></>}</h2>
+                <p className="lede">{existing ? "Logg inn for å se regnskapet ditt." : "Kom i gang med regnskapet for ditt ENK eller AS."}</p>
+              </div>
+              <div className="seg" role="group" aria-label="Logg inn eller opprett konto">
+                <button type="button" aria-pressed={existing} className={existing ? "on" : ""}
+                  disabled={busy} onClick={() => switchMode("in")}>Logg inn</button>
+                <button type="button" aria-pressed={!existing} className={!existing ? "on" : ""}
+                  disabled={busy} onClick={() => switchMode("up")}>Ny bruker</button>
+              </div>
+              <div>
+                <label htmlFor="email">E-post</label>
+                <div className="login-input">
+                  <Mail aria-hidden size={19} />
+                  <input id="email" type="email" autoComplete="email" placeholder="navn@firma.no" required
+                    value={email} onChange={(e) => setEmail(e.target.value)} />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="pw">Passord</label>
+                <div className="login-input">
+                  <LockKeyhole aria-hidden size={19} />
+                  <input id="pw" type={shown ? "text" : "password"} required minLength={existing ? 1 : 12}
+                    autoComplete={existing ? "current-password" : "new-password"} value={password}
+                    aria-describedby={existing ? undefined : "length-hint"} onChange={(e) => setPassword(e.target.value)} />
+                  <button type="button" className="ghost" aria-label={shown ? "Skjul passord" : "Vis passord"}
+                    onClick={() => setShown(!shown)}>
+                    {shown ? <EyeOff size={19} /> : <Eye size={19} />}
+                  </button>
+                </div>
+                {!existing && <p id="length-hint" className="muted small">Minst 12 tegn.</p>}
+              </div>
+              <ErrorBox error={error} />
+              {info && <Notice kind="ok">{info}</Notice>}
+              <button className="primary block" type="submit" disabled={busy}>
+                {busy ? (existing ? "Logger inn …" : "Oppretter konto …") : existing ? "Logg inn" : "Opprett konto"}
+                <ArrowRight aria-hidden size={19} />
+              </button>
+            </form>
+            <p className="login-safety muted small"><ShieldCheck size={18} aria-hidden /> Beskytt kontoen med tofaktorinnlogging.</p>
+            <nav className="login-legal muted small" aria-label="Personvern og vilkår">
+              <a href="/personvern">Personvern</a>
+              <a href="/vilkar">Vilkår</a>
+              <a href="/databehandleravtale">Databehandleravtale</a>
+            </nav>
+          </>
+        )}
       </main>
-    </>
+    </div>
   );
 }
