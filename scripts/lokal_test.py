@@ -25,7 +25,7 @@ def check_ui(temp, env):
     front = top / "frontend"
     vite = front / "node_modules/.bin/vite"
     if not vite.is_file():
-        raise SystemExit("Kjør npm ci i frontend først. Se docs/PILOTKONTROLL.md.")
+        raise SystemExit("Kjør npm ci i frontend først. Se docs/REGNSKAPSMOTOR.md.")
     for port in [9023, 9024]:
         with socket.socket() as s:
             s.bind(("127.0.0.1", port))

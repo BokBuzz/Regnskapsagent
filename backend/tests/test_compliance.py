@@ -124,7 +124,9 @@ def test_vat_settlement_moves_term_vat_to_2740(client, app_db, user):
     assert again.status_code == 409
 
 
-def test_vat_settlement_needs_ended_term_and_fresh_hash(client, app_db, user):
+def test_vat_settlement_needs_ended_term_and_fresh_hash(client, app_db, user, monkeypatch):
+    # Siste dagen i terminen er den fortsatt åpen, uansett når testene kjøres.
+    monkeypatch.setattr("bokbuzz.compliance.vat_settlement.oslo_today", lambda: date(2026, 12, 31))
     company = vat_company(app_db, user)
     post_manual(app_db, company, user, sale(100_000, date(2026, 12, 1)))
     s = client.get(f"/companies/{company}/vat-returns/2026/6/settlement", headers=auth(user)).json()

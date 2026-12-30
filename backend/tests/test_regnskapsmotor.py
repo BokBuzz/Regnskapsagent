@@ -313,3 +313,39 @@ def test_opening_balance_keeps_existing_tax_balance_out_of_new_return(client, co
 def test_invalid_year_has_customer_error(client, company, user, suffix):
     response = client.get(f"/companies/{company}/{suffix}", headers=auth(user))
     assert response.status_code == 422 and response.json()["error"] == "invalid_year"
+
+
+def test_two_sessions_cannot_settle_and_change_same_vat_basis(app_db, company, user):
+    """Av to samtidige handlinger kan bare én skrive på det opprinnelige grunnlaget."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from bokbuzz.compliance import vat_settlement
+
+    post_manual(app_db, company, user, simple_draft(100_000, date(2026, 1, 31)))
+    with app_db.tx(user) as conn:
+        seen = vat_settlement.get(conn, company, user, 2026, 1)["content_hash"]
+    start = Barrier(2, timeout=10)
+
+    def run(action):
+        start.wait()
+        try:
+            if action == "post":
+                post_manual(app_db, company, user, simple_draft(50_000, date(2026, 2, 3)))
+            else:
+                with app_db.tx(user) as conn:
+                    vat_settlement.post(conn, company, user, 2026, 1, seen, True)
+            return "ok"
+        except Conflict as exc:
+            return exc.code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        result = tuple(pool.map(run, ("post", "settle")))
+    assert result in {("ok", "content_changed"), ("vat_term_settled", "ok")}
+    with app_db.tx(user) as conn:
+        end = vat_settlement.get(conn, company, user, 2026, 1)
+        assert conn.execute("select count(*) as n from bokbuzz.vouchers where company_id=%s",
+                            [company]).fetchone()["n"] == 2
+    assert (end["status"], end["to_pay_ore"]) == (
+        ("ready", -37_500) if result[0] == "ok" else ("posted", -25_000)
+    )
