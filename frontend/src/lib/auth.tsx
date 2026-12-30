@@ -10,7 +10,7 @@ export type AuthState =
   | { status: "signed_out" }
   | { status: "needs_mfa_enroll" }
   | { status: "needs_mfa_verify"; factorId: string }
-  | { status: "ready"; email: string | null };
+  | { status: "ready"; userId: string; email: string | null };
 
 interface AuthApi {
   state: AuthState;
@@ -53,15 +53,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     if (MODE === "dev") {
-      setState(readDevToken() ? { status: "ready", email: "utvikler" } : { status: "signed_out" });
+      const token = readDevToken();
+      if (!token) return setState({ status: "signed_out" });
+      try {
+        const me = await new Api(API_URL, async () => token).me();
+        if (readDevToken() === token) setState({ status: "ready", userId: me.user_id, email: me.email });
+      } catch {
+        if (readDevToken() === token) setState({ status: "signed_out" });
+      }
       return;
     }
     const { data } = await sb().auth.getSession();
     if (!data.session) return setState({ status: "signed_out" });
     const aal = await sb().auth.mfa.getAuthenticatorAssuranceLevel();
-    // Demokontoen for appbutikkenes gjennomgang har unntak fra tofaktor (app_metadata settes bare av oss).
+    // Behold eksisterende Supabase-oppsett for demokontoen.
     if (aal.data?.currentLevel === "aal2" || data.session.user.app_metadata?.mfa_exempt === true) {
-      return setState({ status: "ready", email: data.session.user.email ?? null });
+      return setState({ status: "ready", userId: data.session.user.id, email: data.session.user.email ?? null });
     }
     const factors = await sb().auth.mfa.listFactors();
     const totp = factors.data?.totp.find((f) => f.status === "verified");
@@ -75,14 +82,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe();
   }, [refresh]);
 
+  const uid = state.status === "ready" ? state.userId : null;
+  const devToken = MODE === "dev" ? readDevToken() : null;
   const api = useMemo(
     () =>
       new Api(API_URL, async () => {
-        if (MODE === "dev") return readDevToken();
+        if (MODE === "dev") return devToken === readDevToken() ? devToken : null;
         const { data } = await sb().auth.getSession();
-        return data.session?.access_token ?? null;
+        if (!uid || data.session?.user.id !== uid) return null;
+        return data.session.access_token;
       }),
-    [],
+    [uid, devToken],
   );
 
   const value: AuthApi = {

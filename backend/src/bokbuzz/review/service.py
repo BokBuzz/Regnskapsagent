@@ -24,6 +24,7 @@ from .. import audit
 from .. import reversal as reversals
 from ..bank import service as bank
 from ..db import Conn
+from ..documents.service import require_document_available
 from ..errors import Conflict, DomainError, Forbidden, NotFound, ValidationFailed
 from ..invoicing import service as invoicing
 from ..ledger.models import DraftLine, PostedVoucher, VoucherDraft, content_hash
@@ -110,6 +111,15 @@ def approve(
         raise Conflict("Kontoplan eller MVA-regler er endret; forslaget må lages på nytt",
                        code="rules_changed")
 
+    if proposal["document_id"] is not None:
+        doc = conn.execute(
+            "select scan_status from bokbuzz.documents where company_id = %s and id = %s for update",
+            [company_id, proposal["document_id"]]).fetchone()
+        if not doc:
+            raise NotFound("Dokumentet finnes ikke")
+        require_document_available(doc["scan_status"])
+    if proposal.get("invoice_id"):
+        invoicing.require_open_kid_payment(conn, company_id, proposal, corrected_draft)
     if corrected_draft is not None:
         final = corrected_draft
     elif proposal["draft"] is not None:
@@ -223,6 +233,10 @@ def bulk_approve(conn: Conn, *, company_id: UUID, actor: UUID, items: list[dict]
     for it in items:
         try:
             with conn.transaction():
+                latest = _proposal_for_update(conn, company_id, it["proposal_id"])
+                blocker = _bulk_blocker(latest)
+                if blocker:
+                    raise Conflict(blocker, code="bulk_review_required")
                 v = approve(conn, company_id=company_id, proposal_id=it["proposal_id"], actor=actor,
                             review_token=it["review_token"], confirm=True)
             results.append({"proposal_id": it["proposal_id"], "ok": True, "voucher_id": v.id,

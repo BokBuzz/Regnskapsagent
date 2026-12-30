@@ -48,7 +48,7 @@ export default function App() {
   if (state.status === "signed_out") return <LoginPage />;
   if (state.status === "needs_mfa_enroll" || state.status === "needs_mfa_verify") return <MfaPage />;
   return (
-    <Routes>
+    <Routes key={state.userId}>
       <Route path="/" element={<CompaniesPage />} />
       <Route path="/konto" element={<AccountPage />} />
       <Route path="/invitasjon/:token" element={<AcceptInvitePage />} />

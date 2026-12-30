@@ -7,3 +7,4 @@ __pycache__/
 backend/var/
 .env
 *.egg-info/
+/bokbuzz-bilder-*/

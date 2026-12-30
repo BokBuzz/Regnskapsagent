@@ -25,17 +25,21 @@ export default function VatPage() {
   const { api } = useAuth();
   const company = useLoad(() => api.company(cid), [api, cid]);
   const annual = company.data?.vat_term === "annual";
-  // En lenke fra fristkortet åpner året og terminen kunden faktisk trykket på.
   const [search] = useSearchParams();
-  const now = new Date().getFullYear();
   const targetYear = Number(search.get("year"));
   const targetTerm = Number(search.get("term"));
+  const now = new Date().getFullYear();
   const linked = Number.isInteger(targetYear) && targetYear >= now - 2 && targetYear <= now
     && Number.isInteger(targetTerm) && targetTerm >= 1 && targetTerm <= 6;
-  const [year, setYear] = useState(() => linked ? targetYear : now - (currentTerm() === 6 ? 1 : 0));
-  const [term, setTerm] = useState(() => linked ? targetTerm : currentTerm());
+  const [chosenYear, setYear] = useState<number | null>(linked ? targetYear : null);
+  // Velg siste avsluttede periode inntil brukeren velger et annet år.
+  const year = chosenYear ?? (now - (annual || currentTerm() === 6 ? 1 : 0));
+  const [term, setTerm] = useState(linked ? targetTerm : currentTerm());
   const t = annual ? 1 : term;
-  const draft = useLoad(() => api.vatReturn(cid, year, t), [api, cid, year, t]);
+  const ready = company.data?.vat_registered === true;
+  const canPost = ["owner", "accountant"].includes(company.data?.role ?? "");
+  const draft = useLoad(() => ready ? api.vatReturn(cid, year, t) : Promise.resolve(null),
+    [api, cid, year, t, ready]);
   const [error, setError] = useState<string | null>(null);
 
   async function download() {
@@ -53,6 +57,15 @@ export default function VatPage() {
     }
   }
 
+  if (company.data?.vat_registered === false) return (
+    <div className="stack">
+      <PageHead eyebrow="Merverdiavgift" title={<>MVA-<em>melding</em></>} />
+      <Notice>Foretaket står som ikke MVA-registrert i Bokbuzz. Kjøp foreslås med hele beløpet
+        uten fradrag for MVA. Hvis registreringen har endret seg, må du kontrollere status
+        og virkningsdato før du bokfører videre.</Notice>
+    </div>
+  );
+
   const d = draft.data;
   const blocking = d?.checks.some((c) => c.severity === "error") ?? false;
   return (
@@ -60,7 +73,7 @@ export default function VatPage() {
       <PageHead eyebrow="Merverdiavgift" title={<>MVA-<em>melding</em></>}
         action={<YearSelect year={year} onChange={setYear} />} />
 
-      {!annual && (
+      {ready && !annual && (
         <div className="row" role="tablist" aria-label="Termin">
           {TERMS.map((label, i) => (
             <button key={label} role="tab" aria-selected={term === i + 1}
@@ -70,9 +83,10 @@ export default function VatPage() {
         </div>
       )}
 
+      <Notice>Utkast for egen kontroll. Kontroller tall og frister hos Skatteetaten. Ingenting er levert.</Notice>
       <ErrorBox error={error ?? draft.error ?? company.error} />
       {draft.loading || !d ? (
-        draft.error ? null : <Loading rows={3} />
+        draft.error || company.error ? null : <Loading rows={3} />
       ) : (
         <>
           <div className="tiles">
@@ -122,7 +136,7 @@ export default function VatPage() {
             </div>
           </section>
 
-          <VatSettlementCard cid={cid} year={year} term={t} />
+          <VatSettlementCard key={`${cid}-${year}-${t}`} cid={cid} year={year} term={t} canPost={canPost} />
 
           <div className="stack-sm">
             <button className="block" onClick={() => void download()}>
@@ -133,9 +147,8 @@ export default function VatPage() {
             </button>
             {!d.submission_available && (
               <Notice>
-                Innsending direkte fra Bokbuzz kommer når tilgangen fra Skatteetaten er på plass. Til da kan du
-                bruke tallene over i MVA-meldingen i Altinn. Du sender alltid selv, og ingenting sendes uten at du
-                bekrefter.
+                Bokbuzz sender ikke MVA-meldingen. Utkastet er ikke kontrollert mot alle reglene.
+                Lever i et godkjent system eller hos Skatteetaten der det er mulig.
               </Notice>
             )}
           </div>

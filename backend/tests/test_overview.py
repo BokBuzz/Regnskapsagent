@@ -99,8 +99,9 @@ def test_deadline_helpers():
     assert _next_vat_deadline("bimonthly", date(2026, 11, 29))["due"] == date(2026, 12, 10)
     assert _next_vat_deadline("bimonthly", date(2026, 12, 11))["due"] == date(2027, 2, 10)
     assert _next_vat_deadline("annual", date(2026, 11, 29))["due"] == date(2027, 3, 10)
-    assert _next_a_melding(date(2026, 11, 29))["due"] == date(2026, 12, 5)
-    assert _next_a_melding(date(2026, 12, 5))["due"] == date(2026, 12, 5)
-    assert _next_a_melding(date(2026, 12, 6))["detail"] == "for 12.2026"
+    assert _next_a_melding(date(2026, 11, 29))["due"] == date(2026, 12, 7)
+    assert _next_a_melding(date(2026, 12, 5))["due"] == date(2026, 12, 7)
+    assert _next_a_melding(date(2026, 12, 7))["detail"] == "for 11.2026"
+    assert _next_a_melding(date(2026, 12, 8))["detail"] == "for 12.2026"
     assert _next_payroll_term_deadline(date(2026, 11, 29))["due"] == date(2027, 1, 15)
-    assert _next_payroll_term_deadline(date(2026, 11, 10))["due"] == date(2026, 11, 15)
+    assert _next_payroll_term_deadline(date(2026, 11, 10))["due"] == date(2026, 11, 16)

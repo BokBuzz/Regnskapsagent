@@ -12,12 +12,15 @@ A-melding sendes ikke herfra ennå (L1). Til da sender kunden A-meldingen i Alti
 from __future__ import annotations
 
 import calendar
+import hashlib
+import json
 from datetime import UTC, date, datetime
 from uuid import UUID
 
 from .. import audit
 from ..bank import service as bank
 from ..db import Conn
+from ..deadlines import a_melding_due, aga_due, withholding_due
 from ..errors import Conflict, NotFound, ValidationFailed
 from ..ledger import service as ledger
 from ..ledger.models import DraftLine, VoucherDraft, content_hash
@@ -208,7 +211,7 @@ def _lines(conn: Conn, run_id: UUID) -> list[dict]:
         "select l.*, e.name, e.bank_account, e.tax_card_kind, e.tax_percent, e.tax_table, e.pay_type,"
         " e.hourly_rate_ore, e.monthly_salary_ore"
         " from bokbuzz.payroll_lines l join bokbuzz.employees e on e.id = l.employee_id"
-        " where l.run_id = %s order by e.name", [run_id]).fetchall()
+        " where l.run_id = %s order by e.name, e.id", [run_id]).fetchall()
 
 
 def voucher_draft(run: dict, lines: list[dict], settings: dict) -> VoucherDraft:
@@ -227,7 +230,7 @@ def voucher_draft(run: dict, lines: list[dict], settings: dict) -> VoucherDraft:
     for ln in lines:
         add("1920", -ln["net_ore"], f"Utbetalt lønn: {ln['name']}")
     tax = sum(ln["tax_ore"] for ln in lines)
-    if settings.get("tax_withholding_account"):
+    if run["pay_date"].year < 2026 and settings.get("tax_withholding_account"):
         add("1950", tax, "Overført til skattetrekkskonto")
         add("1920", -tax, "Overført til skattetrekkskonto")
     add("5400", sum(ln["aga_ore"] for ln in lines), f"Arbeidsgiveravgift {label}")
@@ -237,6 +240,16 @@ def voucher_draft(run: dict, lines: list[dict], settings: dict) -> VoucherDraft:
     add("5420", sum(ln["aga_holiday_ore"] for ln in lines), f"Arbeidsgiveravgift av feriepenger {label}")
     add("2785", -sum(ln["aga_holiday_ore"] for ln in lines), f"Arbeidsgiveravgift av feriepenger {label}")
     return VoucherDraft(voucher_date=run["pay_date"], description=f"Lønn {label}", lines=out)
+
+
+def _payment_hash(run: dict, lines: list[dict], settings: dict, draft: VoucherDraft) -> str:
+    # Både føring og betalingsmottakere inngår i godkjenningen. Kontoer skal ikke stå i revisjonsloggen.
+    payload = {
+        "run": str(run["id"]), "voucher": content_hash(draft), "from": settings["pay_from_account"],
+        "legacy": settings.get("tax_withholding_account") if run["pay_date"].year < 2026 else None,
+        "to": [(str(x["employee_id"]), x["name"], x["bank_account"], x["net_ore"]) for x in lines],
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
 def summary(conn: Conn, company_id: UUID, run_id: UUID) -> dict:
@@ -252,7 +265,7 @@ def summary(conn: Conn, company_id: UUID, run_id: UUID) -> dict:
             warnings.append({"code": "table_tax_missing", "employee": ln["name"], "blocking": True,
                              "message": f"{ln['name']} har tabellkort ({ln['tax_table']}). Legg inn trekket fra "
                                         "Skatteetatens trekktabell."})
-    if not settings.get("tax_withholding_account"):
+    if run["pay_date"].year < 2026 and not settings.get("tax_withholding_account"):
         warnings.append({"code": "no_withholding_account", "blocking": False,
                          "message": "Skattetrekkskonto mangler. Trekket skal stå på egen konto (eller bankgaranti)."})
     if run["aga_zone"] == "1a":
@@ -261,15 +274,18 @@ def summary(conn: Conn, company_id: UUID, run_id: UUID) -> dict:
     totals = {k: sum(ln[k] for ln in lines) for k in
               ("gross_ore", "tax_ore", "net_ore", "aga_ore", "holiday_pay_ore", "aga_holiday_ore")}
     draft = voucher_draft(run, lines, settings) if lines else None
+    approved_basis = _payment_hash(run, lines, settings, draft) if draft else None
+    for line in lines:
+        account = line.pop("bank_account")
+        if run["status"] == "draft":
+            line["account_last4"] = account[-4:]
     return {"run": run, "lines": lines, "totals": totals, "warnings": warnings,
             "voucher_draft": draft.model_dump(mode="json") if draft else None,
-            "content_hash": content_hash(draft) if draft else None,
-            "a_melding_due": _a_melding_due(run["year"], run["month"])}
-
-
-def _a_melding_due(year: int, month: int) -> date:
-    """A-meldingen leveres innen den 5. i måneden etter (verifiser forskyvning ved helg)."""
-    return date(year + (month == 12), month % 12 + 1, 5)
+            "content_hash": approved_basis,
+            "payment_file_available": (run["status"] == "approved" and bool(approved_basis)
+                                       and approved_basis == run["content_hash"]),
+            "a_melding_due": a_melding_due(run["pay_date"]),
+            "withholding_due": withholding_due(run["pay_date"]) if totals["tax_ore"] else None}
 
 
 def approve_run(conn: Conn, *, company_id: UUID, actor: UUID, run_id: UUID, content_hash_seen: str,
@@ -345,12 +361,16 @@ def payment_file(conn: Conn, *, company_id: UUID, actor: UUID, run_id: UUID) -> 
     settings = _require_settings(conn, company_id)
     company = conn.execute("select name from bokbuzz.companies where id = %s", [company_id]).fetchone()
     label = f"{MONTHS[run['month'] - 1]} {run['year']}"
+    lines = _lines(conn, run_id)
+    if not lines or _payment_hash(run, lines, settings, voucher_draft(run, lines, settings)) != run["content_hash"]:
+        raise Conflict("Betalingsgrunnlaget kan ikke bekreftes. Kontroller kontoer og godkjenning.",
+                       code="payroll_payment_changed")
     payments = [pain001.Payment(end_to_end_id=f"L{run['year']}{run['month']:02d}-{i + 1}", amount_ore=ln["net_ore"],
                                 creditor_name=ln["name"], creditor_account=ln["bank_account"],
                                 message=f"Lønn {label}", salary=True)
-                for i, ln in enumerate(_lines(conn, run_id)) if ln["net_ore"] > 0]
-    tax = sum(ln["tax_ore"] for ln in _lines(conn, run_id))
-    if tax and settings.get("tax_withholding_account"):
+                for i, ln in enumerate(lines) if ln["net_ore"] > 0]
+    tax = sum(ln["tax_ore"] for ln in lines)
+    if run["pay_date"].year < 2026 and tax and settings.get("tax_withholding_account"):
         payments.append(pain001.Payment(end_to_end_id=f"T{run['year']}{run['month']:02d}", amount_ore=tax,
                                         creditor_name=company["name"],
                                         creditor_account=settings["tax_withholding_account"],
@@ -363,26 +383,35 @@ def payment_file(conn: Conn, *, company_id: UUID, actor: UUID, run_id: UUID) -> 
 
 
 def term_payments(conn: Conn, *, company_id: UUID, actor: UUID, year: int, term: int) -> dict:
-    """Skattetrekk og arbeidsgiveravgift for en termin (to måneder), med KID og forfall.
-    Forfall: den 15. i måneden etter terminen (verifiser mot skatteetaten.no)."""
+    """Arbeidsgiveravgift etter utbetalingsdato. Fra 2026 er forskuddstrekk aldri en terminbetaling."""
     require_role(conn, company_id, actor, PAYROLL_ROLES)
+    if not 2000 <= year <= 2100:
+        raise ValidationFailed("Ugyldig år for termin", code="invalid_year")
     if not 1 <= term <= 6:
         raise ValidationFailed("Termin må være 1–6", code="invalid_term")
     settings = _require_settings(conn, company_id)
     row = conn.execute(
         "select coalesce(sum(l.tax_ore), 0)::bigint as tax, coalesce(sum(l.aga_ore), 0)::bigint as aga"
         " from bokbuzz.payroll_lines l join bokbuzz.payroll_runs r on r.id = l.run_id"
-        " where r.company_id = %s and r.status = 'approved' and r.year = %s and r.month in (%s, %s)",
-        [company_id, year, 2 * term - 1, 2 * term]).fetchone()
-    due = date(year + (term == 6), (2 * term) % 12 + 1, 15)
-    missing = [k for k in ("kid_withholding", "kid_aga", "tax_authority_account") if not settings.get(k)]
-    return {"year": year, "term": term, "due": due, "withholding_ore": row["tax"], "aga_ore": row["aga"],
-            "kid_withholding": settings.get("kid_withholding"), "kid_aga": settings.get("kid_aga"),
+        " where r.company_id = %s and r.status = 'approved' and r.pay_date >= %s and r.pay_date < %s",
+        [company_id, date(year, 2 * term - 1, 1), date(year + (term == 6), (2 * term) % 12 + 1, 1)]).fetchone()
+    due = aga_due(year, term)
+    fields = ["kid_aga", "tax_authority_account"]
+    if year < 2026:
+        fields.append("kid_withholding")
+    missing = [k for k in fields if not settings.get(k)]
+    return {"year": year, "term": term, "due": due, "withholding_ore": row["tax"] if year < 2026 else 0,
+            "aga_ore": row["aga"], "withholding_per_pay_date": year >= 2026,
+            "kid_withholding": settings.get("kid_withholding") if year < 2026 else None,
+            "kid_aga": settings.get("kid_aga"),
             "tax_authority_account": settings.get("tax_authority_account"), "missing": missing}
 
 
 def term_payment_file(conn: Conn, *, company_id: UUID, actor: UUID, year: int, term: int, kind: str) -> str:
     info = term_payments(conn, company_id=company_id, actor=actor, year=year, term=term)
+    if kind == "withholding" and year >= 2026:
+        raise Conflict("Forskuddstrekk fra 2026 gjelder hver utbetaling og skal ikke betales per termin.",
+                       code="withholding_per_pay_date")
     if info["missing"]:
         raise ValidationFailed("KID og Skatteetatens kontonummer må legges inn i lønnsinnstillingene",
                                code="payroll_settings_missing")
@@ -418,8 +447,9 @@ def payslip(conn: Conn, *, company_id: UUID, actor: UUID, run_id: UUID, employee
         "select coalesce(sum(l.gross_ore), 0)::bigint as gross, coalesce(sum(l.tax_ore), 0)::bigint as tax,"
         " coalesce(sum(l.holiday_pay_ore), 0)::bigint as holiday"
         " from bokbuzz.payroll_lines l join bokbuzz.payroll_runs r on r.id = l.run_id"
-        " where r.company_id = %s and l.employee_id = %s and r.year = %s and r.month <= %s"
+        " where r.company_id = %s and l.employee_id = %s and r.pay_date between %s and %s"
         " and (r.status = 'approved' or r.id = %s)",
-        [company_id, employee_id, run["year"], run["month"], run_id]).fetchone()
+        [company_id, employee_id, date(run["pay_date"].year, 1, 1), run["pay_date"], run_id]).fetchone()
+    line.pop("bank_account", None)
     return {"company": company, "run": run, "line": line,
             "period": f"{MONTHS[run['month'] - 1]} {run['year']}", "year_to_date": ytd}

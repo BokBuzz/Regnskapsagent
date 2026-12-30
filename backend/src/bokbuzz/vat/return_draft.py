@@ -17,6 +17,7 @@ from uuid import UUID
 from xml.sax.saxutils import escape
 
 from ..db import Conn
+from ..deadlines import next_workday
 from ..errors import ValidationFailed
 
 BIMONTHLY_NAMES = ["januar-februar", "mars-april", "mai-juni", "juli-august", "september-oktober",
@@ -47,18 +48,21 @@ class Term:
 
     @property
     def due(self) -> date:
-        """Frist for MVA-meldingen. Tomånedlig: 10. i andre måned etter terminen, men termin 3
-        har frist 31. august. Årlig: 10. mars året etter. (Verifiser mot skatteetaten.no.)"""
+        """Ordinær tomånedstermin eller innvilget årstermin for lav omsetning."""
         if self.kind == "annual":
-            return date(self.year + 1, 3, 10)
-        if self.term == 3:
-            return date(self.year, 8, 31)
-        if self.term == 6:
-            return date(self.year + 1, 2, 10)
-        return date(self.year, 2 * self.term + 2, 10)
+            due = date(self.year + 1, 3, 10)
+        elif self.term == 3:
+            due = date(self.year, 8, 31)
+        elif self.term == 6:
+            due = date(self.year + 1, 2, 10)
+        else:
+            due = date(self.year, 2 * self.term + 2, 10)
+        return next_workday(due)
 
 
 def term_for(company: dict, year: int, term: int) -> Term:
+    if not 2000 <= year <= 2100:
+        raise ValidationFailed("Ugyldig år for MVA-meldingen", code="invalid_year")
     kind = company["vat_term"]
     limit = 1 if kind == "annual" else 6
     if not 1 <= term <= limit:
@@ -158,7 +162,7 @@ def checks(conn: Conn, company_id: UUID, t: Term) -> list[dict]:
 def to_xml(draft: dict, *, system_version: str, reference: str) -> str:
     """MVA-meldingen som XML (mvaMeldingDto). VERIFISER mot Skatteetatens XSD og validerings-API."""
     period_el = ("skattleggingsperiodeToMaaneder" if draft["kind"] == "bimonthly"
-                 else "skattleggingsperiodeAarlig")
+                 else "skattleggingsperiodeAar")
     period_val = BIMONTHLY_NAMES[draft["term"] - 1] if draft["kind"] == "bimonthly" else "aarlig"
     spec = []
     for ln in draft["lines"]:
@@ -183,6 +187,7 @@ def to_xml(draft: dict, *, system_version: str, reference: str) -> str:
         f"<fastsattMerverdiavgift>{_kroner(draft['total_ore'])}</fastsattMerverdiavgift>"
         + "".join(spec) +
         "</skattegrunnlagOgBeregnetSkatt>"
+        "<betalingsinformasjon/>"
         f"<skattepliktig><organisasjonsnummer>{escape(draft['company']['orgnr'])}</organisasjonsnummer>"
         "</skattepliktig>"
         "<meldingskategori>alminnelig</meldingskategori>"

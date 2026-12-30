@@ -458,6 +458,7 @@ export interface PayrollRun {
 }
 
 export interface PayrollLine {
+  account_last4?: string;
   employee_id: string;
   name: string;
   pay_type: "monthly" | "hourly";
@@ -486,6 +487,8 @@ export interface PayrollSummary {
   voucher_draft: VoucherDraft | null;
   content_hash: string | null;
   a_melding_due: string;
+  withholding_due: string | null;
+  payment_file_available: boolean;
 }
 
 export interface LineChange {
@@ -500,6 +503,7 @@ export interface TermPayments {
   term: number;
   due: string;
   withholding_ore: number;
+  withholding_per_pay_date: boolean;
   aga_ore: number;
   missing: string[];
 }
@@ -515,6 +519,7 @@ export interface Overview {
     vat_receivable_ore: number;
     withholding_bank_ore: number;
     tax_rate_bp: number;
+    tax_closed?: boolean;
   };
   year: {
     year: number;
@@ -842,9 +847,9 @@ export class Api {
   upload = (cid: string, file: File) => {
     const form = new FormData();
     form.append("file", file, file.name);
-    return this.request<DocumentRow & { duplicate: boolean }>("POST", `/companies/${cid}/documents`, undefined, form);
+    return this.request<(DocumentRow & { duplicate: false }) | { duplicate: true }>("POST", `/companies/${cid}/documents`, undefined, form);
   };
-  documents = (cid: string) => this.request<DocumentRow[]>("GET", `/companies/${cid}/documents`);
+  documents = (cid: string) => this.pages<DocumentRow>(`/companies/${cid}/documents`, 500);
   retryAi = (cid: string, documentId: string) =>
     this.request<{ queued: boolean }>("POST", `/companies/${cid}/documents/${documentId}/retry-ai`);
   startAiSelftest = (cid: string) => this.request<{ queued: boolean }>("POST", `/companies/${cid}/ai-selftest`);
@@ -935,7 +940,7 @@ export class Api {
   }
 
   proposals = (cid: string, status = "pending") =>
-    this.request<Proposal[]>("GET", `/companies/${cid}/proposals?status=${status}`);
+    this.pages<Proposal>(`/companies/${cid}/proposals`, 500, { status });
   proposal = (cid: string, pid: string) => this.request<Proposal>("GET", `/companies/${cid}/proposals/${pid}`);
   openReview = (cid: string, pid: string) =>
     this.request<{ review_token: string; expires_at: string }>("POST", `/companies/${cid}/proposals/${pid}/review`);
@@ -1001,8 +1006,25 @@ export class Api {
   reject = (cid: string, pid: string, reason: string) =>
     this.request<Proposal>("POST", `/companies/${cid}/proposals/${pid}/reject`, { reason });
 
+  private async pages<T extends { id: string }>(path: string, limit: number, filters: Record<string, string> = {}): Promise<T[]> {
+    const rows: T[] = [];
+    const seen = new Set<string>();
+    for (;;) {
+      const query = new URLSearchParams({ limit: String(limit), offset: String(rows.length), ...filters });
+      const page = await this.request<T[]>("GET", `${path}?${query}`);
+      for (const row of page) {
+        if (seen.has(row.id)) {
+          throw new Error("Bilagslisten ble endret under henting. Last inn på nytt eller kontakt brukerstøtte.");
+        }
+        seen.add(row.id);
+        rows.push(row);
+      }
+      if (page.length < limit) return rows;
+    }
+  }
+
   vouchers = (cid: string, year?: number) =>
-    this.request<Voucher[]>("GET", `/companies/${cid}/vouchers${year ? `?year=${year}` : ""}`);
+    this.pages<Voucher>(`/companies/${cid}/vouchers`, 2000, year ? { year: String(year) } : {});
   voucher = (cid: string, vid: string) => this.request<Voucher>("GET", `/companies/${cid}/vouchers/${vid}`);
   reverse = (cid: string, vid: string, reason: string) =>
     this.request<Voucher>("POST", `/companies/${cid}/vouchers/${vid}/reverse`, { reason, confirm: true });

@@ -50,7 +50,7 @@ export function formFromDraft(draft: VoucherDraft | null): VoucherForm {
   const lines = [...draft.lines];
   let paymentAccount = "1920";
   const last = lines[lines.length - 1];
-  if (last && !last.vat_code && last.amount_ore < 0 && lines.length > 1) {
+  if (last && !last.vat_code && (last.amount_ore < 0 || ["1900", "1920", "2070", "2400", "2910"].includes(last.account)) && lines.length > 1) {
     paymentAccount = last.account;
     lines.pop();
   }

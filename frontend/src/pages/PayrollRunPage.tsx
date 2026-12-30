@@ -21,7 +21,7 @@ export default function PayrollRunPage() {
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const s = summary ?? load.data;
+  const s = summary?.run.id === rid ? summary : load.data;
 
   async function act(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -44,7 +44,7 @@ export default function PayrollRunPage() {
   return (
     <div className="stack">
       <Link to=".." relative="path" className="muted row" style={{ gap: 6 }}><ArrowLeft size={16} /> Lønn</Link>
-      <PageHead eyebrow={`Utbetales ${formatDate(run.pay_date)}`} title={<>Lønn <em>{label}</em></>}
+      <PageHead eyebrow={`Lønnsdato ${formatDate(run.pay_date)}`} title={<>Lønn <em>{label}</em></>}
         action={<StatusBadge tone={run.status === "approved" ? "ok" : "neutral"}>{RUN_STATUS[run.status]}</StatusBadge>} />
 
       <div className="tiles">
@@ -62,6 +62,13 @@ export default function PayrollRunPage() {
         <div className="tile"><div className="label">Feriepenger</div><div className="value"><Amount ore={totals.holiday_pay_ore} /></div></div>
       </div>
 
+      {s.withholding_due && (draft || run.status === "approved") && (
+        <Notice kind="warn">
+          Forskuddstrekk på {formatOre(totals.tax_ore)} kr må betales separat til Skatteetaten.
+          Fristen er {formatDate(s.withholding_due)} hvis lønnen utbetales {formatDate(run.pay_date)}.
+          Kontroller faktisk utbetalingsdato, KID og konto. Trekket ligger utenfor lønnsfilen.
+        </Notice>
+      )}
       {s.warnings.map((w) => <Notice key={w.code + w.message} kind="warn">{w.message}</Notice>)}
       <ErrorBox error={error} />
 
@@ -113,6 +120,13 @@ export default function PayrollRunPage() {
               </tbody>
             </table>
           </div>
+          <h3>Kontroller mottakerne</h3>
+          {s.lines.filter(ln => ln.net_ore > 0).map(ln => (
+            <div className="spread" key={ln.employee_id}>
+              <span>{ln.name} {ln.account_last4 && `· konto …${ln.account_last4}`}</span>
+              <Amount ore={ln.net_ore} />
+            </div>
+          ))}
           <Notice>Når du godkjenner, bokføres lønnen og kjøringen låses. Du er ansvarlig for at tallene stemmer.</Notice>
           <button className="primary block" disabled={busy} onClick={() => act(async () => {
             await api.approvePayrollRun(cid, rid, s.content_hash ?? "");
@@ -137,14 +151,19 @@ export default function PayrollRunPage() {
       {run.status === "approved" && (
         <section className="card stack">
           <h2>Neste steg</h2>
-          <button className="primary block" disabled={busy} onClick={() => act(async () =>
-            saveBlob(await api.payrollPaymentFile(cid, rid), `lonn-${run.year}-${String(run.month).padStart(2, "0")}.xml`))}>
-            <Download size={18} /> Last ned betalingsfil
-          </button>
+          {s.payment_file_available ? (
+            <button className="primary block" disabled={busy} onClick={() => act(async () =>
+              saveBlob(await api.payrollPaymentFile(cid, rid), `lonn-${run.year}-${String(run.month).padStart(2, "0")}.xml`))}>
+              <Download size={18} /> Last ned betalingsfil
+            </button>
+          ) : (
+            <Notice kind="warn">Betalingsfilen er sperret fordi godkjenningen er fra en eldre versjon
+              eller betalingsopplysninger er endret. Kontroller originalbilaget og tidligere betalinger
+              i banken før du gjør noe mer.</Notice>
+          )}
           <Notice>
-            Filen har nettolønn til hver ansatt og overføring av skattetrekket til skattetrekkskontoen. Last den opp i
-            nettbanken og godkjenn med BankID. A-meldingen sendes fra Bokbuzz når tilgangen fra Skatteetaten er på
-            plass; til da leverer du den i Altinn innen {formatDate(s.a_melding_due)}.
+            Bokbuzz utfører ingen betalinger. Kontroller beløp og kontoer i nettbanken før du godkjenner.
+            Lever a-meldingen separat innen {formatDate(s.a_melding_due)}.
           </Notice>
           {run.voucher_id && <Link to={`/c/${cid}/bilag/${run.voucher_id}`}>Se bokført bilag</Link>}
         </section>

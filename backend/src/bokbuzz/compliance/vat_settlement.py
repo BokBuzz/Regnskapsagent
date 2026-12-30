@@ -79,7 +79,7 @@ def post(conn: Conn, company_id: UUID, actor: UUID, year: int, term: int, seen_h
     if not confirm:
         raise ValidationFailed("Bekreft MVA-oppgjøret", code="confirm_required")
     ledger.require_role(conn, company_id, actor, ledger.POSTING_ROLES)
-    conn.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"vat_term:{company_id}"])
+    ledger.lock_books(conn, company_id)
     current = get(conn, company_id, actor, year, term)
     if current["status"] == "posted":
         raise Conflict("MVA-oppgjøret for terminen er allerede bokført", code="settlement_exists")
@@ -98,7 +98,7 @@ def post(conn: Conn, company_id: UUID, actor: UUID, year: int, term: int, seen_h
         " and (idempotency_key = %s or starts_with(idempotency_key, %s))",
         [company_id, key, key + ":"]).fetchone()["n"]
     v = ledger.post_voucher(conn, company_id=company_id, actor=actor, request=draft, approval_id=approval,
-                            idempotency_key=f"{key}:{earlier + 1}" if earlier else key)
+                            idempotency_key=f"{key}:{earlier + 1}" if earlier else key, vat_settlement=True)
     audit.record(conn, company_id=company_id, actor=actor, event_type="vat_settlement.posted",
                  entity_type="voucher", entity_id=v.id, payload={"year": year, "term": term})
     return get(conn, company_id, actor, year, term)

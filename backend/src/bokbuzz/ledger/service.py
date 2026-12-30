@@ -90,11 +90,17 @@ def _active_accounts(conn: Conn, company_id: UUID, numbers: set[str], on: date) 
 # ---------------------------------------------------------------------------
 # Linjer og MVA
 # ---------------------------------------------------------------------------
-def expand_lines(conn: Conn, company_id: UUID, draft: VoucherDraft) -> list[PostingLine]:
+def expand_lines(conn: Conn, company_id: UUID, draft: VoucherDraft, *,
+                 vat_transfer: bool = False) -> list[PostingLine]:
     """Gjør godkjente linjer om til hovedbokslinjer, med MVA-linjer beregnet
     deterministisk per linje. Sjekker kontoer, koder og balanse."""
     out: list[PostingLine] = []
     for src in draft.lines:
+        # Disse kontoene avstemmes mot avgiftslinjer. Bare inngående balanse
+        # og terminoppgjøret kan flytte saldoen direkte, uten å lage avgift.
+        if src.account in {"2700", "2710"} and not vat_transfer:
+            raise ValidationFailed("Velg grunnlagskonto og MVA-kode. Avgiftskontoen føres automatisk.",
+                                   code="direct_vat_account")
         base_no = len(out) + 1
         out.append(PostingLine(line_no=base_no, account=src.account, amount_ore=src.amount_ore,
                                vat_code=src.vat_code, description=src.description, project_id=src.project_id))
@@ -106,6 +112,9 @@ def expand_lines(conn: Conn, company_id: UUID, draft: VoucherDraft) -> list[Post
         computed = vat_amount(src.amount_ore, rate_bp) if direction != "none" else 0
         vat = computed
         if src.vat_amount_ore is not None:
+            if src.vat_amount_ore and (not rate_bp or not vat_account or src.vat_amount_ore * src.amount_ore < 0):
+                raise ValidationFailed("MVA-beløpet passer ikke med satsen eller fortegnet på linjen.",
+                                       code="vat_mismatch")
             if abs(src.vat_amount_ore - computed) > VAT_TOLERANCE_ORE:
                 raise ValidationFailed(
                     f"MVA på linje {base_no} er {src.vat_amount_ore} øre, forventet {computed} øre",
@@ -113,7 +122,8 @@ def expand_lines(conn: Conn, company_id: UUID, draft: VoucherDraft) -> list[Post
                 )
             vat = src.vat_amount_ore
         if vat != 0:
-            assert vat_account is not None
+            if not vat_account:
+                raise ValidationFailed("MVA-koden mangler konto.", code="invalid_vat_code")
             out.append(PostingLine(line_no=len(out) + 1, account=vat_account, amount_ore=vat,
                                    vat_code=src.vat_code, vat_base_line_no=base_no,
                                    description=f"MVA {src.vat_code}"))
@@ -139,6 +149,11 @@ def _check_lines(conn: Conn, company_id: UUID, on: date, lines: list[PostingLine
 # ---------------------------------------------------------------------------
 # Bokføring
 # ---------------------------------------------------------------------------
+def lock_books(conn: Conn, company_id: UUID) -> None:
+    """Samme lås som revisjonskjeden. Ta den før lesing av et grunnlag som skal avsluttes."""
+    conn.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"audit:{company_id}"])
+
+
 def post_voucher(
     conn: Conn,
     *,
@@ -149,6 +164,7 @@ def post_voucher(
     idempotency_key: str,
     document_id: UUID | None = None,
     series: str = DEFAULT_SERIES,
+    vat_settlement: bool = False,
 ) -> PostedVoucher:
     """Bokfører et godkjent bilag. Rekkefølgen følger designdokumentet:
     idempotens, lås dokument, rolle og godkjenning, åpen periode, kontoer og
@@ -158,6 +174,7 @@ def post_voucher(
     if series not in ALLOWED_SERIES:
         raise ValidationFailed(f"Ukjent bilagsserie {series}", code="invalid_series")
 
+    lock_books(conn, company_id)
     # 1. Idempotens
     conn.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))",
                  [f"voucher:{company_id}:{idempotency_key}"])
@@ -213,7 +230,8 @@ def post_voucher(
         lines, description, reverses = _reversal_lines(conn, company_id, request)
         series = REVERSAL_SERIES
     else:
-        lines = expand_lines(conn, company_id, request)
+        lines = expand_lines(conn, company_id, request,
+                             vat_transfer=vat_settlement or series == OPENING_SERIES)
         description, reverses = request.description, None
     voucher_date = request.voucher_date
     _require_open_period(conn, company_id, voucher_date)
@@ -287,16 +305,18 @@ def vat_settlement_voucher(conn: Conn, company_id: UUID, year: int, term: int) -
 
 
 def _require_unsettled_vat_term(conn: Conn, company_id: UUID, on: date) -> None:
-    """Når MVA-en for terminen er gjort opp, kan ikke nye bilag endre den. Delt lås mot
-    vat_settlement.post, så et bilag ikke kan snike seg inn mens oppgjøret bokføres."""
-    conn.execute("select pg_advisory_xact_lock_shared(hashtextextended(%s, 0))", [f"vat_term:{company_id}"])
-    company = conn.execute("select vat_term from bokbuzz.companies where id = %s", [company_id]).fetchone()
+    """Et oppgjør og en ny føring må bruke samme lås, også ved årsslutt."""
+    company = conn.execute("select vat_term, vat_registered from bokbuzz.companies where id = %s",
+                           [company_id]).fetchone()
+    if not company["vat_registered"]:
+        raise ValidationFailed("Selskapet er ikke MVA-registrert. Kontroller bruttobeløpet og fjern MVA-behandlingen.",
+                               code="not_vat_registered")
     term = 1 if company["vat_term"] == "annual" else (on.month + 1) // 2
     settled = vat_settlement_voucher(conn, company_id, on.year, term)
     if settled:
         raise Conflict(
             f"MVA-terminen {on.strftime('%d.%m.%Y')} hører til, er gjort opp (bilag {settled['series']}"
-            f"{settled['number']}/{settled['year']}). Bruk en senere dato, eller reverser MVA-oppgjøret først.",
+            f"{settled['number']}/{settled['year']}). Kontroller terminen og korriger oppgjøret først.",
             code="vat_term_settled")
 
 
@@ -418,6 +438,7 @@ def trial_balance(conn: Conn, company_id: UUID, date_from: date, date_to: date) 
 
 def close_period(conn: Conn, *, company_id: UUID, actor: UUID, year: int, month: int) -> None:
     require_role(conn, company_id, actor, POSTING_ROLES)
+    lock_books(conn, company_id)
     row = conn.execute(
         "update bokbuzz.periods set status = 'closed', closed_at = now(), closed_by = %s"
         " where company_id = %s and year = %s and month = %s and status = 'open' returning year",

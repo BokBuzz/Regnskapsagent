@@ -73,6 +73,7 @@ def delete_account(body: DeleteAccountBody, principal: PrincipalDep, services: S
     if not body.confirm or not principal.email or body.email.strip().lower() != principal.email.lower():
         raise ValidationFailed("Skriv inn e-postadressen din for å bekrefte", code="confirm_email")
     with services.db.tx(principal.user_id) as conn:
+        team.ensure_books_access_after_deletion(conn, principal.user_id)
         n = conn.execute("select bokbuzz.request_account_deletion(%s) as n", [principal.email]).fetchone()["n"]
     return {"deleted": True, "memberships_removed": n}
 
@@ -111,6 +112,11 @@ class CompanyCreate(BaseModel):
     # Versjonen av vilkår og databehandleravtale brukeren godtok (se GET /terms).
     accepted_terms: str | None = None
 
+    def require_registration_status(self, services: ServicesDep) -> None:
+        if services.settings.environment == "prod" and "vat_registered" not in self.model_fields_set:
+            raise ValidationFailed("Bekreft om foretaket er registrert i Merverdiavgiftsregisteret.",
+                                   code="vat_status_required")
+
     @field_validator("orgnr")
     @classmethod
     def _orgnr(cls, v: str) -> str:
@@ -123,6 +129,7 @@ class CompanyCreate(BaseModel):
 @router.post("/companies", status_code=201)
 def create_company(body: CompanyCreate, principal: PrincipalDep, services: ServicesDep) -> dict:
     terms.require_current(body.accepted_terms)
+    body.require_registration_status(services)
     with services.db.tx(principal.user_id) as conn:
         cid = conn.execute(
             "select bokbuzz.create_company_v2(%s, %s, %s, %s, %s) as id",
@@ -204,22 +211,31 @@ def upload_document(ctx: CompanyDep, services: ServicesDep, response: Response,
                                            max_bytes=limit)
     if not result.created:
         response.status_code = 200
+        if ctx.role == "uploader" and result.document["uploaded_by"] != ctx.user_id:
+            # Unngå å utlevere den andre opplasterens filnavn, ID og status ved duplikat.
+            return {"duplicate": True}
     return {**result.document, "duplicate": not result.created}
 
 
 @router.get("/companies/{company_id}/documents")
 def list_documents(ctx: CompanyDep, services: ServicesDep,
-                   status: Annotated[str | None, Query()] = None) -> list[dict]:
+                   status: Annotated[str | None, Query()] = None,
+                   offset: Annotated[int, Query(ge=0)] = 0,
+                   limit: Annotated[int, Query(ge=1, le=500)] = 500) -> list[dict]:
     with services.db.tx(ctx.user_id) as conn:
         return conn.execute(
             "select d.*, j.status as ai_status, j.attempts as ai_attempts,"
-            " split_part(j.last_error, E'\\n', 1) as ai_error"
+            " case when j.status = 'failed' and position('ScannerUnavailable' in j.last_error) > 0"
+            " then 'Sikkerhetskontrollen ble avbrutt. Prøv igjen senere.'"
+            " when j.status = 'failed' then 'Lesingen ble avbrutt. Prøv igjen.' end as ai_error"
             " from bokbuzz.documents d left join lateral ("
             "   select status, attempts, last_error from bokbuzz.jobs"
             "   where company_id = d.company_id and kind = 'extract_document'"
             "     and payload->>'document_id' = d.id::text order by id desc limit 1) j on true"
             " where d.company_id = %s and (%s::text is null or d.status = %s)"
-            " order by d.created_at desc limit 500", [ctx.company_id, status, status]
+            " and (%s::boolean or d.uploaded_by = %s)"
+            " order by d.created_at desc, d.id desc limit %s offset %s",
+            [ctx.company_id, status, status, ctx.role != "uploader", ctx.user_id, limit, offset]
         ).fetchall()
 
 
@@ -227,6 +243,9 @@ def list_documents(ctx: CompanyDep, services: ServicesDep,
 def retry_ai(document_id: UUID, ctx: CompanyDep, services: ServicesDep) -> dict:
     """Ber KI-en lese et bilag på nytt når forrige forsøk feilet (f.eks. etter rettet KI-oppsett)."""
     with services.db.tx(ctx.user_id) as conn:
+        ledger.require_role(conn, ctx.company_id, ctx.user_id, ledger.POSTING_ROLES)
+        conn.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                     [f"retry:{ctx.company_id}:{document_id}"])
         doc = conn.execute("select status, scan_status from bokbuzz.documents where company_id = %s and id = %s",
                            [ctx.company_id, document_id]).fetchone()
         if doc is None:
@@ -250,6 +269,11 @@ def retry_ai(document_id: UUID, ctx: CompanyDep, services: ServicesDep) -> dict:
 def start_ai_selftest(ctx: CompanyDep, services: ServicesDep) -> dict:
     """Sender et oppdiktet bilag (ingen kundedata) gjennom KI-en via arbeideren."""
     with services.db.tx(ctx.user_id) as conn:
+        ledger.require_role(conn, ctx.company_id, ctx.user_id, ledger.POSTING_ROLES)
+        conn.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"selftest:{ctx.company_id}"])
+        if conn.execute("select 1 from bokbuzz.jobs where company_id=%s and kind='ai_selftest'"
+                        " and status in ('queued', 'running')", [ctx.company_id]).fetchone():
+            return {"queued": True}
         jobs.enqueue(conn, kind="ai_selftest", company_id=ctx.company_id, payload={},
                      dedupe_key=f"ai_selftest:{uuid4()}", max_attempts=1)
     return {"queued": True}
@@ -258,8 +282,12 @@ def start_ai_selftest(ctx: CompanyDep, services: ServicesDep) -> dict:
 @router.get("/companies/{company_id}/ai-selftest")
 def get_ai_selftest(ctx: CompanyDep, services: ServicesDep) -> dict | None:
     with services.db.tx(ctx.user_id) as conn:
+        ledger.require_role(conn, ctx.company_id, ctx.user_id, ledger.POSTING_ROLES)
         return conn.execute(
-            "select status, created_at, finished_at, last_error as report from bokbuzz.jobs"
+            "select status, created_at, finished_at,"
+            " case when status='failed' then 'KI-testen feilet. Prøv igjen senere eller kontakt Bokbuzz.'"
+            " when status='done' then 'KI-en fungerer. Testbilaget ble lest som tekst og PDF.' end as report"
+            " from bokbuzz.jobs"
             " where company_id = %s and kind = 'ai_selftest' order by id desc limit 1",
             [ctx.company_id]).fetchone()
 
@@ -267,13 +295,15 @@ def get_ai_selftest(ctx: CompanyDep, services: ServicesDep) -> dict | None:
 @router.get("/companies/{company_id}/documents/{document_id}")
 def get_document(document_id: UUID, ctx: CompanyDep, services: ServicesDep) -> dict:
     with services.db.tx(ctx.user_id) as conn:
-        return documents.get_document(conn, ctx.company_id, document_id)
+        return documents.get_document(conn, ctx.company_id, document_id,
+                                      uploaded_by=ctx.user_id if ctx.role == "uploader" else None)
 
 
 @router.get("/companies/{company_id}/documents/{document_id}/content")
 def get_document_content(document_id: UUID, ctx: CompanyDep, services: ServicesDep) -> Response:
     with services.db.tx(ctx.user_id) as conn:
-        data, mime = documents.read_content(conn, services.storage, ctx.company_id, document_id)
+        data, mime = documents.read_content(conn, services.storage, ctx.company_id, document_id,
+                                            uploaded_by=ctx.user_id if ctx.role == "uploader" else None)
     return Response(content=data, media_type=mime,
                     headers={"content-disposition": f'inline; filename="{document_id}"'})
 
@@ -284,12 +314,15 @@ def get_document_content(document_id: UUID, ctx: CompanyDep, services: ServicesD
 @router.get("/companies/{company_id}/proposals")
 def list_proposals(ctx: CompanyDep, services: ServicesDep,
                    status: Annotated[str, Query(description="pending, approved, rejected,"
-                                                " needs_manual eller all")] = "pending") -> list[dict]:
+                                                " needs_manual eller all")] = "pending",
+                   offset: Annotated[int, Query(ge=0)] = 0,
+                   limit: Annotated[int, Query(ge=1, le=500)] = 500) -> list[dict]:
     status_filter = None if status in ("", "all") else status
     with services.db.tx(ctx.user_id) as conn:
         return conn.execute(
             "select * from bokbuzz.proposals where company_id = %s and (%s::text is null or status = %s)"
-            " order by created_at limit 500", [ctx.company_id, status_filter, status_filter]
+            " order by created_at, id limit %s offset %s",
+            [ctx.company_id, status_filter, status_filter, limit, offset]
         ).fetchall()
 
 
@@ -394,11 +427,13 @@ def reject(proposal_id: UUID, body: RejectBody, ctx: CompanyDep, services: Servi
 # ---------------------------------------------------------------------------
 @router.get("/companies/{company_id}/vouchers")
 def list_vouchers(ctx: CompanyDep, services: ServicesDep,
-                  year: Annotated[int | None, Query()] = None) -> list[dict]:
+                  year: Annotated[int | None, Query()] = None,
+                  offset: Annotated[int, Query(ge=0)] = 0,
+                  limit: Annotated[int, Query(ge=1, le=2000)] = 2000) -> list[dict]:
     with services.db.tx(ctx.user_id) as conn:
         return conn.execute(
             "select * from bokbuzz.vouchers where company_id = %s and (%s::int is null or year = %s)"
-            " order by year, series, number limit 2000", [ctx.company_id, year, year]
+            " order by year, series, number limit %s offset %s", [ctx.company_id, year, year, limit, offset]
         ).fetchall()
 
 
@@ -1072,6 +1107,7 @@ def create_firm_client(firm_id: UUID, body: CompanyCreate, principal: PrincipalD
     with services.db.tx(principal.user_id) as conn:
         firms.get_firm(conn, firm_id, principal.user_id)  # 404 før noe annet for dem som ikke er ansatt
         terms.require_current(body.accepted_terms)
+        body.require_registration_status(services)
         row = firms.create_client(conn, firm_id=firm_id, actor=principal.user_id, orgnr=body.orgnr,
                                   name=body.name, org_form=body.org_form, modules=list(body.modules),
                                   vat_registered=body.vat_registered)

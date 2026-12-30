@@ -1,5 +1,5 @@
 // Kø for bilag som ikke kom fram (dårlig dekning, flymodus). Filene ligger i IndexedDB på telefonen
-// og sendes automatisk når nettet er tilbake. Feil fra serveren (for eksempel feil filtype) køes ikke.
+// og sendes automatisk når nettet er tilbake. Avviste forsøk kan lagres blokkert til brukeren velger ny sending.
 
 export interface Queued {
   id: string;
@@ -9,6 +9,8 @@ export interface Queued {
   data: Blob;
   added: number;
   tries: number;
+  owner?: string;
+  problem?: string;
 }
 
 export interface QueueStore {
@@ -26,31 +28,44 @@ export function isNetworkError(e: unknown): boolean {
 }
 
 export class UploadQueue {
-  constructor(private store: QueueStore, private send: (cid: string, file: File) => Promise<unknown>) {}
+  constructor(private store: QueueStore, private send: (cid: string, file: File) => Promise<unknown>,
+              private owner?: string, private company?: string) {}
 
-  async add(cid: string, file: File): Promise<void> {
-    await this.store.put({ id: crypto.randomUUID(), cid, name: file.name, type: file.type, data: file,
-      added: Date.now(), tries: 0 });
+  async add(cid: string, file: File, problem?: string): Promise<void> {
+    if (this.company && cid !== this.company) throw new Error("Feil selskap for køen");
+    await this.store.put({ id: crypto.randomUUID(), owner: this.owner, cid, name: file.name, type: file.type, data: file,
+      added: Date.now(), tries: 0, problem });
   }
 
   async pending(cid?: string): Promise<Queued[]> {
     const items = await this.store.all();
-    return items.filter((i) => !cid || i.cid === cid).sort((a, b) => a.added - b.added);
+    return items.filter(i => i.owner === this.owner && (!this.company || i.cid === this.company)
+      && (!cid || i.cid === cid)).sort((a, b) => a.added - b.added);
+  }
+
+  async discard(id: string) {
+    if ((await this.pending()).some(item => item.id === id && item.problem)) await this.store.remove(id);
+  }
+
+  async legacyCount(): Promise<number> {
+    // Ikke overta gamle, eierløse bilag automatisk.
+    return (await this.store.all()).filter(i => !i.owner && i.cid === this.company).length;
   }
 
   /** Prøver å sende alt i køen. Stopper ved første nettverksfeil. Gir antall sendt. */
   private running: Promise<{ sent: number; failed: string[] }> | null = null;
 
   /** Bare én sending om gangen, selv om «online», tidsuret og «Prøv nå» slår til samtidig. */
-  flush(): Promise<{ sent: number; failed: string[] }> {
-    this.running ??= this.flushOnce().finally(() => { this.running = null; });
+  flush(retryBlocked = false): Promise<{ sent: number; failed: string[] }> {
+    this.running ??= this.flushOnce(retryBlocked).finally(() => { this.running = null; });
     return this.running;
   }
 
-  private async flushOnce(): Promise<{ sent: number; failed: string[] }> {
+  private async flushOnce(retryBlocked: boolean): Promise<{ sent: number; failed: string[] }> {
     let sent = 0;
     const failed: string[] = [];
     for (const item of await this.pending()) {
+      if (item.problem && !retryBlocked) continue;
       try {
         await this.send(item.cid, new File([item.data], item.name, { type: item.type }));
         await this.store.remove(item.id);
@@ -61,9 +76,9 @@ export class UploadQueue {
           await this.store.put({ ...item, tries: item.tries + 1 });
           break;
         }
-        // Serveren avviste filen: fjern den fra køen og si fra.
-        await this.store.remove(item.id);
-        failed.push(`${item.name}: ${e instanceof Error ? e.message : String(e)}`);
+        const problem = e instanceof Error ? e.message : "Opplastingen ble avvist";
+        await this.store.put({ ...item, tries: item.tries + 1, problem });
+        failed.push(`${item.name}: ${problem}`);
       }
     }
     return { sent, failed };
@@ -92,7 +107,7 @@ export function indexedDbStore(name = "bokbuzz-upload-queue"): QueueStore {
       const tx = db.transaction("items", mode);
       const req = fn(tx.objectStore("items"));
       tx.oncomplete = () => { db.close(); ok(req.result); };
-      tx.onerror = () => { db.close(); fail(tx.error); };
+      tx.onabort = tx.onerror = () => { db.close(); fail(tx.error); };
     });
   }
   return {
@@ -102,10 +117,11 @@ export function indexedDbStore(name = "bokbuzz-upload-queue"): QueueStore {
   };
 }
 
-/** Én kø for hele appen; IndexedDB der den finnes, ellers i minnet. */
+/** Ingen bekreftelse på varig lagring uten IndexedDB. */
 export function defaultStore(): QueueStore {
   try {
     if (typeof indexedDB !== "undefined") return indexedDbStore();
   } catch { /* privat modus o.l. */ }
-  return memoryStore();
+  const unavailable = async (): Promise<never> => { throw new Error("Lokal lagring er utilgjengelig"); };
+  return { all: unavailable, put: unavailable, remove: unavailable };
 }
