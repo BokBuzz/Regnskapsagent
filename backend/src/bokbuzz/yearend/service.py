@@ -323,6 +323,7 @@ def close_year(conn: Conn, company_id: UUID, actor: UUID, year: int, tax_ore: in
     company = _company(conn, company_id)
     if company["org_form"] == "AS" and (tax_ore is None or tax_ore < 0):
         raise ValidationFailed("Oppgi betalbar skatt (0 eller mer)", code="tax_required")
+    ledger.lock_books(conn, company_id)
     s = status(conn, company_id, actor, year, tax_ore)
     if s["closing"]:
         raise Conflict("Året er allerede avsluttet", code="year_closed")

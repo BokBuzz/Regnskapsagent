@@ -36,7 +36,9 @@ def claim(conn: Conn, lease_seconds: int, company_id: UUID | None = None) -> dic
     conn.execute(
         "update bokbuzz.jobs set status = 'failed', finished_at = now(),"
         " last_error = coalesce(last_error, 'lease utløpt etter siste forsøk')"
-        " where status = 'running' and lease_until < now() and attempts >= max_attempts"
+        " where id in (select id from bokbuzz.jobs where status = 'running' and lease_until < now()"
+        " and attempts >= max_attempts and (%s::uuid is null or company_id = %s) for update skip locked)",
+        [company_id, company_id],
     )
     return conn.execute(
         "update bokbuzz.jobs set status = 'running', attempts = attempts + 1,"
@@ -62,6 +64,14 @@ def run_once(
     handler = handlers.get(job["kind"])
     try:
         with db.tx() as conn:
+            # En aktiv jobb holder sin egen rad låst, også om et KI-kall varer lenger enn leien.
+            # Ved prosesskrasj frigir PostgreSQL låsen. Bare riktig forsøk kan lagre resultatet.
+            if not conn.execute(
+                "select 1 from bokbuzz.jobs where id = %s and status = 'running'"
+                " and attempts = %s and lease_until > clock_timestamp() for update",
+                [job["id"], job["attempts"]],
+            ).fetchone():
+                return True
             if handler is None:
                 raise RuntimeError(f"Ingen handler for {job['kind']}")
             handler(conn, job)
@@ -79,8 +89,8 @@ def run_once(
             conn.execute(
                 "update bokbuzz.jobs set status = %s, last_error = %s, lease_until = null,"
                 " run_after = now() + make_interval(secs => %s), finished_at = case when %s then now() end"
-                " where id = %s",
+                " where id = %s and status = 'running' and attempts = %s",
                 ["failed" if final else "queued", err[:4000] if permanent else err[-4000:],
-                 2 ** min(job["attempts"], 10), final, job["id"]],
+                 2 ** min(job["attempts"], 10), final, job["id"], job["attempts"]],
             )
     return True

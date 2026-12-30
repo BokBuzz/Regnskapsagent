@@ -52,9 +52,11 @@ export default function AccountPage() {
 
       <section className="card stack-sm danger-zone">
         <h2 className="h3">Slett kontoen</h2>
-        <p className="muted small" style={{ margin: 0 }}>Du mister tilgangen til alle regnskap med en gang, og innloggingen
-          din slettes. Regnskap og bilag du har lastet opp blir værende hos virksomheten, fordi bokføringsloven krever at
-          de oppbevares i fem år.</p>
+        <p className="muted small" style={{ margin: 0 }}>Du mister tilgangen med en gang. Vi behandler
+          sletting av innloggingen separat. Regnskap og bilag blir hos virksomheten.</p>
+        <p className="muted small">Er du eneste eier av et regnskap med data, må en ny eier godta
+          invitasjonen først. Ved avslutning av virksomheten kan du <Link to="/support">be om hjelp
+          med arkivering og sletting</Link>.</p>
         {!deleting ? (
           <div><button className="danger" onClick={() => setDeleting(true)}><Trash2 size={18} /> Slett kontoen min</button></div>
         ) : (

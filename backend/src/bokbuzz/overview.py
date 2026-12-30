@@ -14,6 +14,7 @@ from datetime import date
 from uuid import UUID
 
 from .db import Conn
+from .deadlines import aga_due, next_workday
 from .invoicing.service import PAYMENT_ACTIVE
 from .vat.return_draft import Term
 
@@ -64,17 +65,17 @@ def _next_vat_deadline(kind: str, on: date) -> dict | None:
 def _next_payroll_term_deadline(on: date) -> dict:
     for year in (on.year - 1, on.year):
         for term in range(1, 7):
-            due = date(year + (term == 6), (2 * term) % 12 + 1, 15)
+            due = aga_due(year, term)
             if due >= on:
-                return {"kind": "withholding", "title": "Skattetrekk og arbeidsgiveravgift",
+                return {"kind": "withholding", "title": "Arbeidsgiveravgift",
                         "detail": f"termin {term} {year}", "due": due, "year": year, "term": term}
     raise AssertionError("unreachable")
 
 
 def _next_a_melding(on: date) -> dict:
-    due = date(on.year, on.month, 5)
+    due = next_workday(date(on.year, on.month, 5))
     if due < on:
-        due = date(on.year + (on.month == 12), on.month % 12 + 1, 5)
+        due = next_workday(date(on.year + (on.month == 12), on.month % 12 + 1, 5))
     prev = date(due.year - (due.month == 1), (due.month - 2) % 12 + 1, 1)
     return {"kind": "a_melding", "title": "A-melding", "detail": f"for {prev:%m.%Y}", "due": due}
 
@@ -94,7 +95,15 @@ def compute(conn: Conn, company_id: UUID, on: date) -> dict:
     costs = _sum(year, 4000, 7999)
     result = -_sum(year, 3000, 8799)  # uten resultatdisponering (8800–8999)
     rate = TAX_ESTIMATE_BP.get(company["org_form"], 2200)
-    tax_estimate = max(0, result) * rate // 10000 + _owed(total, "2500")
+    # Etter avslutning er skatten vedtatt i oppgjøret. Ikke legg på et nytt
+    # anslag på resultatet etter skatt, heller ikke når godkjent skatt er null.
+    tax_closed = company["org_form"] == "AS" and on == date(on.year, 12, 31) and bool(conn.execute(
+        "select 1 from bokbuzz.year_closings where company_id = %s and year = %s",
+        [company_id, on.year],
+    ).fetchone())
+    tax_booked = _sum(year, 8300, 8399) if company["org_form"] == "AS" else 0
+    extra = max(0, max(0, result + tax_booked) * rate // 10000 - max(0, tax_booked))
+    tax_estimate = _owed(total, "2500") + (0 if tax_closed else extra)
 
     reserves = [
         {"key": "vat", "label": "MVA", "amount_ore": max(0, vat_net)},
@@ -102,7 +111,8 @@ def compute(conn: Conn, company_id: UUID, on: date) -> dict:
         {"key": "aga", "label": "Arbeidsgiveravgift", "amount_ore": _owed(total, "2770")},
         {"key": "salary", "label": "Skyldig lønn", "amount_ore": _owed(total, "2930")},
         {"key": "suppliers", "label": "Leverandørgjeld", "amount_ore": _owed(total, "2400")},
-        {"key": "tax", "label": "Skatt (anslag)", "amount_ore": tax_estimate, "estimate": True},
+        {"key": "tax", "label": "Skyldig skatt" if tax_closed else "Skatt (anslag)",
+         "amount_ore": tax_estimate, "estimate": not tax_closed},
     ]
     reserved = sum(r["amount_ore"] for r in reserves)
 
@@ -173,6 +183,7 @@ def compute(conn: Conn, company_id: UUID, on: date) -> dict:
             "vat_receivable_ore": max(0, -vat_net),
             "withholding_bank_ore": total.get(WITHHOLDING_BANK, 0),
             "tax_rate_bp": rate,
+            "tax_closed": tax_closed,
         },
         "year": {"year": on.year, "income_ore": income, "costs_ore": costs, "result_ore": result, "months": months},
         "tasks": {"to_review": counts["pending"], "needs_manual": counts["manual"],

@@ -145,10 +145,10 @@ def test_full_run_posts_balanced_voucher_and_locks(client, app_db, admin, compan
     for ln in v["lines"]:
         by[ln["account"]] = by.get(ln["account"], 0) + ln["amount_ore"]
     assert by["5000"] == 6_000_000 and by["2600"] == -(1_500_000 + 200_000)
-    assert by["1950"] == 1_700_000 and by["2770"] == -846_000 and by["2940"] == -612_000
+    assert "1950" not in by and by["2770"] == -846_000 and by["2940"] == -612_000
     # Nettolønn føres per ansatt på bankkontoen, så hver utbetaling kan avstemmes.
     nets = sorted(ln["amount_ore"] for ln in v["lines"] if ln["account"] == "1920")
-    assert nets == sorted([-3_500_000, -800_000, -1_700_000])
+    assert nets == sorted([-3_500_000, -800_000])
 
     # Låst etterpå, både i API-et og i databasen.
     r = client.post(base(company) + f"/payroll/runs/{s['run']['id']}/lines/{kari['id']}",
@@ -205,7 +205,7 @@ def test_reader_cannot_see_employees(client, admin, company, user):
 # ---------------------------------------------------------------------------
 # Betalinger
 # ---------------------------------------------------------------------------
-def test_payment_file_has_net_salaries_and_withholding_transfer(client, company, user):
+def test_payment_file_has_only_net_salaries_from_2026(client, company, user):
     settings = setup_payroll(client, company, user)
     kari = employee(client, company, user)
     s = new_run(client, company, user)
@@ -216,25 +216,26 @@ def test_payment_file_has_net_salaries_and_withholding_transfer(client, company,
     assert r.status_code == 200
     root = ET.fromstring(r.content)
     ns = {"p": NS}
-    assert root.findtext(".//p:GrpHdr/p:NbOfTxs", namespaces=ns) == "2"
-    assert root.findtext(".//p:GrpHdr/p:CtrlSum", namespaces=ns) == "50000.00"
+    assert root.findtext(".//p:GrpHdr/p:NbOfTxs", namespaces=ns) == "1"
+    assert root.findtext(".//p:GrpHdr/p:CtrlSum", namespaces=ns) == "35000.00"
     assert root.findtext(".//p:ReqdExctnDt", namespaces=ns) == "2026-03-20"
     assert root.findtext(".//p:DbtrAcct/p:Id/p:Othr/p:Id", namespaces=ns) == settings["pay_from_account"]
     txs = root.findall(".//p:CdtTrfTxInf", ns)
     salary = [t for t in txs if t.findtext("p:Purp/p:Cd", namespaces=ns) == "SALA"]
     assert len(salary) == 1 and salary[0].findtext(".//p:InstdAmt", namespaces=ns) == "35000.00"
     assert salary[0].findtext(".//p:CdtrAcct/p:Id/p:Othr/p:Id", namespaces=ns) == kari["bank_account"]
-    [transfer] = [t for t in txs if t not in salary]
-    assert transfer.findtext(".//p:CdtrAcct/p:Id/p:Othr/p:Id", namespaces=ns) == settings["tax_withholding_account"]
+    assert txs == salary
+    assert s["withholding_due"] == "2026-03-23"
 
 
 def test_term_payments_with_kid(client, company, user):
-    settings = setup_payroll(client, company, user)
+    setup_payroll(client, company, user)
     employee(client, company, user)
     approve(client, company, user, new_run(client, company, user, month=3, pay_date="2026-03-20"))
     approve(client, company, user, new_run(client, company, user, month=4, pay_date="2026-04-20"))
     t = client.get(base(company) + "/payroll/terms/2026/2", headers=auth(user)).json()
-    assert t["withholding_ore"] == 3_000_000 and t["aga_ore"] == 1_410_000 and t["due"] == "2026-05-15"
+    assert t["withholding_per_pay_date"] and t["kid_withholding"] is None
+    assert t["withholding_ore"] == 0 and t["aga_ore"] == 1_410_000 and t["due"] == "2026-05-15"
     assert t["missing"] == []
     r = client.get(base(company) + "/payroll/terms/2026/2/payment-file?kind=aga", headers=auth(user))
     root = ET.fromstring(r.content)
@@ -243,9 +244,7 @@ def test_term_payments_with_kid(client, company, user):
     assert root.findtext(".//p:CdtrRefInf/p:Tp/p:CdOrPrtry/p:Cd", namespaces=ns) == "SCOR"
     assert root.findtext(".//p:InstdAmt", namespaces=ns) == "14100.00"
     r = client.get(base(company) + "/payroll/terms/2026/2/payment-file?kind=withholding", headers=auth(user))
-    root = ET.fromstring(r.content)
-    assert root.findtext(".//p:DbtrAcct/p:Id/p:Othr/p:Id", namespaces=ns) == settings["tax_withholding_account"]
-    assert root.findtext(".//p:CdtrRefInf/p:Ref", namespaces=ns) == "12345678901"
+    assert r.status_code == 409 and r.json()["error"] == "withholding_per_pay_date"
     # Termin 6 forfaller 15. januar året etter.
     assert client.get(base(company) + "/payroll/terms/2026/6", headers=auth(user)).json()["due"] == "2027-01-15"
 
@@ -279,4 +278,4 @@ def test_aga_zone_rate_is_used(client, company, user):
     employee(client, company, user)
     s = new_run(client, company, user)
     assert s["run"]["aga_rate_bp"] == 510 and s["totals"]["aga_ore"] == 255_000
-    assert date.fromisoformat(s["a_melding_due"]) == date(2026, 4, 5)
+    assert date.fromisoformat(s["a_melding_due"]) == date(2026, 4, 7)

@@ -42,7 +42,7 @@ export function OverviewBody({ cid, d, writer }: { cid: string; d: Overview; wri
   const missing = tasks.missing_documents + tasks.to_review + tasks.needs_manual + tasks.bank_matches;
   const empty = d.safe_to_spend.cash_ore === 0 && d.safe_to_spend.reserved_ore === 0 &&
     d.year.income_ore === 0 && d.year.costs_ore === 0 && !d.year.months.some(m => m.result_ore);
-  const deadlines = d.deadlines;
+  const deadlines = d.deadlines.filter(x => writer || x.kind === "vat_return");
   const payroll = deadlines.some(x => x.kind !== "vat_return");
   return (
     <>
@@ -129,11 +129,11 @@ function Balance({ cid, d, missing }: { cid: string; d: Overview; missing: numbe
         <div className="calculation-notes">
           <h3>Slik beregnes anslaget</h3>
           <p>Fra bokført bank og kontanter trekker vi {formatOre(s.reserved_ore)} kr i avsetninger.</p>
-          <p>
-            Skatteanslaget bruker {(s.tax_rate_bp / 100).toLocaleString("nb-NO")} % av positivt resultat hittil i år.
-            Vi tar også med bokført skattegjeld.
-            {d.org_form === "ENK" && " Personlig skatt kan bli høyere. Sjekk forskuddsskatten din."}
-          </p>
+          <p>{s.tax_closed ? "Året er avsluttet. Skatt viser bokført gjeld." : <>
+            Vi anslår skatt med {(s.tax_rate_bp / 100).toLocaleString("nb-NO")} % av overskuddet før skatt.
+            {d.org_form === "ENK" ? " Personlig skatt kan bli høyere. Sjekk forskuddsskatten din."
+              : " Vi tar også med bokført skattegjeld."}
+          </>}</p>
           {s.vat_receivable_ore > 0 && <p>Du har <Amount ore={s.vat_receivable_ore} kr /> MVA til gode. Dette er ikke regnet med.</p>}
           {s.available_ore < 0 && <p>Kontroller avsetninger og uregistrerte innbetalinger mot nettbanken.</p>}
         </div>

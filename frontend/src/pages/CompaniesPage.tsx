@@ -79,6 +79,7 @@ export function Onboarding({ firmId, onCancel }: { firmId?: string; onCancel?: (
   const [orgnr, setOrgnr] = useState("");
   const [entity, setEntity] = useState<Entity | null>(null);
   const [looked, setLooked] = useState(false);
+  const [vatChoice, setVatChoice] = useState<"" | "yes" | "no">("");
   const [name, setName] = useState("");
   const [orgForm, setOrgForm] = useState<OrgForm>("ENK");
   const [taxi, setTaxi] = useState(false);
@@ -92,6 +93,8 @@ export function Onboarding({ firmId, onCancel }: { firmId?: string; onCancel?: (
   async function lookup(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setVatChoice("");
+    setLooked(false);
     setBusy(true);
     try {
       const found = await api.lookup(orgnr.replace(/\s/g, ""));
@@ -110,13 +113,14 @@ export function Onboarding({ firmId, onCancel }: { firmId?: string; onCancel?: (
   }
 
   async function create() {
+    if (!looked || unsupported || entity?.deleted || (!entity && !vatChoice)) return;
     setBusy(true);
     setError(null);
     try {
       const modules: Module[] = taxi ? ["taxi"] : [];
       const input = {
         orgnr: orgnr.replace(/\s/g, ""), name, org_form: orgForm, modules,
-        vat_registered: entity ? entity.vat_registered : true,
+        vat_registered: entity ? entity.vat_registered : vatChoice === "yes",
         accepted_terms: TERMS_VERSION,
       };
       if (firmId) {
@@ -139,9 +143,15 @@ export function Onboarding({ firmId, onCancel }: { firmId?: string; onCancel?: (
         {onCancel && <button type="button" className="ghost" onClick={onCancel}>Avbryt</button>}
       </div>
       <form onSubmit={lookup}>
+        <p className="muted small">Bruk en invitasjon hvis selskapet finnes fra før. Du må ha rett til
+          å representere foretaket du registrerer.</p>
         <label htmlFor="orgnr">Organisasjonsnummer</label>
         <input id="orgnr" inputMode="numeric" placeholder="9 siffer" required value={orgnr}
-          onChange={(e) => setOrgnr(e.target.value)} />
+          disabled={busy} onChange={(e) => {
+            setOrgnr(e.target.value);
+            setEntity(null); setLooked(false); setError(null); setName("");
+            setVatChoice(""); setAccepted(false); setTerms(false); setTaxi(false); setOrgForm("ENK");
+          }} />
         <button disabled={busy} className="block" style={{ marginTop: 10 }}>
           {busy ? <span className="spinner" /> : <Search size={18} />}
           Hent fra Brønnøysund
@@ -170,9 +180,21 @@ export function Onboarding({ firmId, onCancel }: { firmId?: string; onCancel?: (
           Bokbuzz støtter foreløpig enkeltpersonforetak (ENK) og aksjeselskap (AS). Denne enheten er {entity?.org_form}.
         </Notice>
       )}
-      {error && <Notice kind="warn">{error}. Du kan fylle ut selv.</Notice>}
-      {looked && (
+      {error && <Notice kind="warn">{error}{!entity && " Du kan fylle ut opplysningene selv."}</Notice>}
+      {entity?.deleted && <Notice kind="warn">Enheten er slettet. Kontroller organisasjonsnummeret.</Notice>}
+      {looked && !entity?.deleted && (
         <div className="stack">
+          {!entity && (
+            <div>
+              <label htmlFor="vat-status">Er foretaket registrert i Merverdiavgiftsregisteret?</label>
+              <select id="vat-status" value={vatChoice} required
+                onChange={e => setVatChoice(e.target.value === "yes" ? "yes" : e.target.value === "no" ? "no" : "")}>
+                <option value="">Velg MVA-status</option>
+                <option value="yes">Ja, MVA-registrert</option>
+                <option value="no">Nei, ikke MVA-registrert</option>
+              </select>
+            </div>
+          )}
           <div>
             <label htmlFor="name">Navn</label>
             <input id="name" value={name} onChange={(e) => setName(e.target.value)} />
@@ -219,7 +241,7 @@ export function Onboarding({ firmId, onCancel }: { firmId?: string; onCancel?: (
               {firmId ? " for denne kunden" : ""}.
             </span>
           </label>
-          <button className="primary block" disabled={busy || !name.trim() || !accepted || !terms || unsupported}
+          <button className="primary block" disabled={busy || !name.trim() || !accepted || !terms || unsupported || (!entity && !vatChoice)}
             onClick={() => void create()}>
             {firmId ? "Opprett kunde" : "Opprett regnskap"}
           </button>

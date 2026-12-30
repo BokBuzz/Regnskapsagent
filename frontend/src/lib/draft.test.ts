@@ -43,3 +43,18 @@ test("betalt privat går til 2070 i ENK og 2910 i AS", () => {
   expect(as).toContain("2910");
   expect(as).not.toContain("2070");
 });
+
+test("kreditnota fra leverandør beholder positiv motpost på 2400 og negativ MVA", () => {
+  const draft = {
+    ...proposal,
+    lines: [
+      { account: "7000", amount_ore: -50000, vat_code: "1", vat_amount_ore: -12500 },
+      { account: "2400", amount_ore: 62500 },
+    ],
+  };
+  const form = formFromDraft(draft);
+  expect(formTotal(form, rates)).toBe(-62500);
+  expect(form.lines).toHaveLength(1);
+  expect(form.paymentAccount).toBe("2400");
+  expect(draftFromForm(form, rates).lines.at(-1)).toMatchObject({ account: "2400", amount_ore: 62500 });
+});

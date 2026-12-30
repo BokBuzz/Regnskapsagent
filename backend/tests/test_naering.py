@@ -34,8 +34,13 @@ def test_accounts_get_suggested_codes_and_codes_list(client, app_db, user):
 def test_specification_draft_sums_posts_and_flips_sides(client, app_db, user):
     company = create_company(app_db, user, year=2025)
     post_manual(app_db, company, user, draft(date(2025, 3, 1), ("1920", 5_000_000), ("3100", -5_000_000)))
-    post_manual(app_db, company, user, draft(date(2025, 4, 1), ("6300", 1_000_000), ("2710", 250_000),
-                                             ("1920", -1_250_000)))
+    # Bruk grunnlagslinjen slik at både MVA-melding og næringsspesifikasjon ser avgiften.
+    post_manual(app_db, company, user, VoucherDraft(voucher_date=date(2025, 4, 1), description="Test", lines=[
+        DraftLine(account="6300", amount_ore=1_000_000, vat_code="1"),
+        DraftLine(account="1920", amount_ore=-1_250_000),
+    ]))
+    vat = client.get(base(company) + "/vat-returns/2025/2", headers=auth(user)).json()
+    assert vat["total_ore"] == -250_000
     spec = client.get(base(company) + "/year-end/2025/naeringsspesifikasjon", headers=auth(user)).json()
     posts = {p["code"]: p for p in spec["posts"]}
     assert posts["3100"]["amount_ore"] == 5_000_000 and posts["3100"]["section"] == "resultat"

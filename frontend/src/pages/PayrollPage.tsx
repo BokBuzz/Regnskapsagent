@@ -221,9 +221,9 @@ function SettingsForm({ api, cid, initial, onSaved, onCancel }: {
         </div>
       </div>
       {field("pay_from_account", "Lønn betales fra (driftskonto)", "11 siffer")}
-      {field("tax_withholding_account", "Skattetrekkskonto", "11 siffer")}
+      {field("tax_withholding_account", "Skattetrekkskonto (til og med 2025)", "11 siffer")}
       {field("tax_authority_account", "Skatteetatens kontonummer", "fra skatteetaten.no")}
-      {field("kid_withholding", "KID for forskuddstrekk")}
+      {field("kid_withholding", "KID for terminbetaling av forskuddstrekk (til og med 2025)")}
       {field("kid_aga", "KID for arbeidsgiveravgift")}
       <ErrorBox error={error} />
       <div className="row">
@@ -353,25 +353,28 @@ function TermSection({ api, cid, settings }: { api: Api; cid: string; settings: 
       <ErrorBox error={error ?? t.error} />
       {t.data && (
         <>
-          <div className="spread"><span>Forskuddstrekk</span><Amount ore={t.data.withholding_ore} /></div>
+          {t.data.withholding_per_pay_date
+            ? <Notice>Fra 2026 følger forskuddstrekket hver utbetaling. Se beløp og frist på lønnskjøringen.
+                Du betaler trekket separat til Skatteetaten.</Notice>
+            : <div className="spread"><span>Forskuddstrekk</span><Amount ore={t.data.withholding_ore} /></div>}
           <div className="spread"><span>Arbeidsgiveravgift</span><Amount ore={t.data.aga_ore} /></div>
           <div className="spread muted"><span>Forfall</span><span>{formatDate(t.data.due)}</span></div>
           {t.data.missing.length > 0 ? (
-            <Notice kind="warn">Legg inn KID-numrene og Skatteetatens kontonummer i lønnsinnstillingene for å lage
+            <Notice kind="warn">Legg inn KID og Skatteetatens kontonummer i lønnsinnstillingene for å lage
               betalingsfil.</Notice>
           ) : (
             <div className="row">
-              <button style={{ flex: 1 }} disabled={!t.data.withholding_ore} onClick={() => void download("withholding")}>
-                <Download size={16} /> Skattetrekk</button>
+              {!t.data.withholding_per_pay_date && <button style={{ flex: 1 }} disabled={!t.data.withholding_ore} onClick={() => void download("withholding")}>
+                <Download size={16} /> Skattetrekk</button>}
               <button style={{ flex: 1 }} disabled={!t.data.aga_ore} onClick={() => void download("aga")}>
                 <Download size={16} /> AGA</button>
             </div>
           )}
-          {!settings.tax_withholding_account && (
+          {!t.data.withholding_per_pay_date && !settings.tax_withholding_account && (
             <Notice kind="warn">Skattetrekket skal stå på egen skattetrekkskonto (eller være sikret med bankgaranti).</Notice>
           )}
           <p className="muted" style={{ fontSize: "0.85rem" }}>
-            Filene lastes opp i nettbanken. Du godkjenner betalingen der med BankID; Bokbuzz flytter aldri penger.
+            Filene lastes opp i nettbanken. Du godkjenner i banken. Bokbuzz flytter aldri penger.
           </p>
         </>
       )}

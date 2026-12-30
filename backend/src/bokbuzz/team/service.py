@@ -18,7 +18,7 @@ from uuid import UUID
 from .. import audit
 from ..db import Conn
 from ..errors import Conflict, Forbidden, NotFound, ValidationFailed
-from ..ledger.service import require_role
+from ..ledger.service import lock_books, require_role
 
 OWNER = frozenset({"owner"})
 TEAM_VIEW = frozenset({"owner", "accountant"})
@@ -77,8 +77,35 @@ def list_members(conn: Conn, company_id: UUID, actor: UUID, actor_email: str | N
     return [{**r, "is_me": r["user_id"] == actor} for r in rows]
 
 
+def ensure_books_access_after_deletion(conn: Conn, actor: UUID) -> None:
+    """Sletting skal ikke gjøre innholdet utilgjengelig for alle eiere."""
+    memberships = conn.execute(
+        "select company_id from bokbuzz.company_members where user_id=%s order by company_id", [actor]
+    ).fetchall()
+    for membership in memberships:
+        lock_books(conn, membership["company_id"])
+    # Les på nytt etter eventuell venting på en annen eier. Ventende invitasjoner gir ingen tilgang.
+    blocked = conn.execute(
+        "select 1 from bokbuzz.company_members m where m.user_id=%s and m.role='owner'"
+        " and not exists (select 1 from bokbuzz.company_members r where r.company_id=m.company_id"
+        "   and r.role='owner' and r.user_id<>m.user_id and r.expires_at is null and r.via_firm is null)"
+        " and (exists (select 1 from bokbuzz.vouchers where company_id=m.company_id)"
+        "   or exists (select 1 from bokbuzz.documents where company_id=m.company_id)"
+        "   or exists (select 1 from bokbuzz.invoices where company_id=m.company_id)"
+        "   or exists (select 1 from bokbuzz.bank_transactions where company_id=m.company_id)"
+        "   or exists (select 1 from bokbuzz.employees where company_id=m.company_id)"
+        "   or exists (select 1 from bokbuzz.fixed_assets where company_id=m.company_id)) limit 1",
+        [actor],
+    ).fetchone()
+    if blocked:
+        raise Conflict("Du er siste eier av et foretak med regnskapsdata. Legg til en ny eier og vent til "
+                       "invitasjonen er godtatt, eller kontakt Bokbuzz for arkivering og sletting.",
+                       code="last_owner_history")
+
+
 def update_member(conn: Conn, *, company_id: UUID, actor: UUID, user_id: UUID, role: str,
                   access_expires_at: datetime | None) -> dict:
+    lock_books(conn, company_id)
     require_role(conn, company_id, actor, OWNER)
     if role not in INVITABLE:
         raise ValidationFailed("Ukjent rolle", code="bad_role")
@@ -99,6 +126,7 @@ def update_member(conn: Conn, *, company_id: UUID, actor: UUID, user_id: UUID, r
 
 
 def remove_member(conn: Conn, *, company_id: UUID, actor: UUID, user_id: UUID) -> None:
+    lock_books(conn, company_id)
     role = require_role(conn, company_id, actor, frozenset({"owner", "accountant", "uploader", "reader", "auditor"}))
     if role != "owner" and user_id != actor:
         raise Forbidden("Bare eier kan fjerne andre")

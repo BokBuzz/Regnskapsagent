@@ -1,9 +1,9 @@
 import { DateField } from "../components/DateField";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, HelpCircle, Landmark, Plus, Sparkles, Trash2, XCircle } from "lucide-react";
 import { Amount, Avatar, ErrorBox, Loading, Notice, StatusBadge } from "../components/ui";
-import type { Account, Proposal, VatCode, Voucher } from "../lib/api";
+import type { Account, Proposal, Voucher } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import {
   paymentAccounts,
@@ -28,27 +28,31 @@ export default function ProposalPage() {
   const { api } = useAuth();
   const proposal = useLoad(() => api.proposal(cid, pid), [api, cid, pid]);
   const accounts = useLoad(() => api.accounts(cid), [api, cid]);
-  const vat = useLoad(() => api.vatCodes(), [api]);
   const company = useLoad(() => api.company(cid), [api, cid]);
 
-  if (proposal.loading || accounts.loading || vat.loading || company.loading) return <Loading />;
+  if (proposal.loading || accounts.loading || company.loading) return <Loading />;
   if (proposal.error || !proposal.data) return <ErrorBox error={proposal.error ?? "Fant ikke bilaget"} />;
-  if (proposal.data.bank_transaction_id) return <BankReview cid={cid} proposal={proposal.data} />;
-  return <Review cid={cid} proposal={proposal.data} accounts={accounts.data ?? []} vatCodes={vat.data ?? []}
+  if (accounts.error || company.error) return <ErrorBox error={accounts.error ?? company.error} />;
+  if (proposal.data.bank_transaction_id) return <BankReview key={proposal.data.id} cid={cid} proposal={proposal.data} />;
+  return <Review key={proposal.data.id} cid={cid} proposal={proposal.data} accounts={accounts.data ?? []} vatRegistered={company.data?.vat_registered === true}
     orgForm={company.data?.org_form ?? "ENK"} />;
 }
 
-function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
+function Review({ cid, proposal, accounts, vatRegistered, orgForm }: {
   cid: string;
   proposal: Proposal;
   accounts: Account[];
-  vatCodes: VatCode[];
+  vatRegistered: boolean;
   orgForm: string;
 }) {
   const { api } = useAuth();
   const open = proposal.status === "pending" || proposal.status === "needs_manual";
   const [token, setToken] = useState<string | null>(null);
-  const [form, setForm] = useState<VoucherForm>(() => formFromDraft(proposal.draft));
+  const [form, setForm] = useState<VoucherForm>(() => {
+    const initial = formFromDraft(proposal.draft);
+    if (!vatRegistered && !proposal.draft) initial.lines[0].vatCode = "0";
+    return initial;
+  });
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,11 +70,26 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
     api.openReview(cid, proposal.id).then((r) => setToken(r.review_token), (e) => setError(e.message));
   }, [api, cid, proposal.id, open]);
 
+  // Behold beløpsfeltet ved riktig linje når en annen linje fjernes.
+  const ids = useRef(form.lines.map((_, i) => i));
+  const nextId = useRef(form.lines.length);
+  const vat = useLoad(() => api.vatCodes(form.date || undefined), [api, form.date]);
+  const vatCodes = vat.data ?? [];
   const rates = useMemo(() => Object.fromEntries(vatCodes.map((v) => [v.code, v.rate_bp])), [vatCodes]);
   const purchaseCodes = vatCodes.filter((v) => v.direction !== "output");
   const purchaseAccounts = accounts.filter((a) => a.account_type === "expense" || a.account_type === "asset");
   const total = formTotal(form, rates);
   const problems = formErrors(form);
+  if (vat.loading) problems.push("Henter satser for bilagsdatoen.");
+  else if (vat.error) problems.push("Kunne ikke hente MVA-satser for denne datoen. Sjekk datoen og prøv igjen.");
+  else if (form.lines.some(l => !purchaseCodes.some(v => v.code === l.vatCode))) {
+    problems.push("Velg en gyldig MVA-kode for bilagsdatoen.");
+  }
+  if (!vatRegistered && form.lines.some(l => l.vatCode !== "0")) {
+    problems.push("Selskapet er ikke registrert for MVA. Velg «Uten MVA» og fyll inn hele beløpet med avgift.");
+  }
+  const [originalLoaded, setOriginalLoaded] = useState(false);
+  if (proposal.document_id && !originalLoaded) problems.push("Vent til originalen er hentet før du godkjenner.");
   const payOptions = paymentAccounts(orgForm);
   if (!payOptions.some((p) => p.number === form.paymentAccount)) {
     const acc = accounts.find((a) => a.number === form.paymentAccount);
@@ -85,7 +104,7 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
   const ruleSupplier = proposal.document_id ? proposal.extraction?.supplier_name ?? null : null;
 
   async function post() {
-    if (!token) return;
+    if (!token || busy || !checked || problems.length) return;
     setBusy(true);
     setError(null);
     try {
@@ -151,7 +170,7 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
           </div>
           <div className="frame">
             {proposal.document_id && (
-              <Original cid={cid} documentId={proposal.document_id} mime={proposal.document?.mime_type ?? ""} />
+              <Original onReady={setOriginalLoaded} cid={cid} documentId={proposal.document_id} mime={proposal.document?.mime_type ?? ""} />
             )}
           </div>
         </section>
@@ -161,13 +180,18 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
             <span className="spark"><Sparkles size={20} /></span>
             <div className="grow">
               <h2>KI-<em>forslag</em></h2>
-              <div className="muted small">Foreslått av KI{proposal.escalated ? ", kontrollert to ganger" : ""}. Du bestemmer.</div>
+              <div className="muted small">Foreslått av KI{proposal.escalated ? ", vurdert med en ekstra modell" : ""}. Du bestemmer.</div>
             </div>
           </div>
           {!open && <Notice>Dette bilaget er allerede behandlet.</Notice>}
           {open && proposal.model === "correction" && proposal.explanation && (
             <Notice kind="warn">{proposal.explanation} Rett det som er feil, og bokfør på nytt.</Notice>
           )}
+          <div className="review-summary">
+            <div><span>KI leste</span>
+              <strong>{proposal.extraction?.total_amount_ore != null ? formatOre(proposal.extraction.total_amount_ore) + " kr" : "Ukjent"}</strong></div>
+            <div><span>Du bokfører</span><strong>{formatOre(total)} kr</strong></div>
+          </div>
           <Why text={proposal.explanation} />
           {proposal.validation_errors.map((f) => (
             <Notice key={f.code} kind="warn">{f.message}</Notice>
@@ -201,14 +225,14 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
           </div>
 
           {form.lines.map((l, i) => (
-            <fieldset key={i} className="line-card stack" disabled={!open}>
+            <fieldset key={ids.current[i]} className="line-card stack" disabled={!open}>
               <legend>Linje {i + 1}</legend>
               <div>
                 <label htmlFor={`acc${i}`}>Konto</label>
                 <select id={`acc${i}`} value={l.account}
                   onChange={(e) => {
                     const acc = purchaseAccounts.find((a) => a.number === e.target.value);
-                    setLine(i, { account: e.target.value, vatCode: acc?.default_vat_code ?? l.vatCode, vatOre: null });
+                    setLine(i, { account: e.target.value, vatCode: vatRegistered ? acc?.default_vat_code ?? l.vatCode : l.vatCode, vatOre: null });
                   }}>
                   <option value="">Velg konto</option>
                   {purchaseAccounts.map((a) => (
@@ -218,18 +242,24 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
               </div>
               <div className="row">
                 <div style={{ flex: "1 1 120px" }}>
-                  <label htmlFor={`amt${i}`}>Beløp uten MVA</label>
+                  <label htmlFor={`amt${i}`}>{l.vatCode === "0" ? "Beløp inkl. ev. avgift" : "Beløp uten MVA"}</label>
                   <MoneyInput id={`amt${i}`} ore={l.netOre} onChange={(v) => setLine(i, { netOre: v, vatOre: null })} />
                 </div>
                 <div style={{ flex: "2 1 180px" }}>
                   <label htmlFor={`vat${i}`}>MVA</label>
                   <select id={`vat${i}`} value={l.vatCode} onChange={(e) => setLine(i, { vatCode: e.target.value, vatOre: null })}>
+                    {!purchaseCodes.some(v => v.code === l.vatCode) && <option value={l.vatCode} disabled>
+                      {vat.loading ? "Henter satser" : "Sjekk kode"}
+                    </option>}
                     {purchaseCodes.map((v) => (
-                      <option key={v.code} value={v.code}>{v.rate_bp / 100} % – {v.description}</option>
+                      <option key={v.code} value={v.code} disabled={!vatRegistered && v.code !== "0"}>
+                        {v.code === "0" ? "Uten MVA" : `${v.rate_bp / 100} % fradrag · ${v.code}`}
+                      </option>
                     ))}
                   </select>
                 </div>
               </div>
+              <span className="small muted">{purchaseCodes.find(v => v.code === l.vatCode)?.description}</span>
               {(activeProjects.length > 0 || l.projectId) && (
                 <div className="stack-sm">
                   <label htmlFor={`proj${i}`}>Prosjekt</label>
@@ -245,7 +275,7 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
                 <span className="badge">MVA <Amount ore={lineVat(l, rates)} /></span>
                 {form.lines.length > 1 && (
                   <button type="button" className="danger ghost" style={{ minHeight: 36, padding: "4px 10px" }}
-                    onClick={() => setForm({ ...form, lines: form.lines.filter((_, j) => j !== i) })}>
+                    onClick={() => { ids.current.splice(i, 1); setChecked(false); setForm({ ...form, lines: form.lines.filter((_, j) => j !== i) }); }}>
                     <Trash2 size={16} /> Fjern linje
                   </button>
                 )}
@@ -253,8 +283,9 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
             </fieldset>
           ))}
           {open && (
-            <button type="button" className="ghost" style={{ alignSelf: "flex-start" }} onClick={() =>
-              setForm({ ...form, lines: [...form.lines, { account: "", description: "", netOre: null, vatCode: "1", vatOre: null }] })}>
+            <button type="button" className="ghost" style={{ alignSelf: "flex-start" }} onClick={() => { setChecked(false);
+              ids.current.push(nextId.current++);
+              setForm({ ...form, lines: [...form.lines, { account: "", description: "", netOre: null, vatCode: vatRegistered ? "1" : "0", vatOre: null }] }); }}>
               <Plus size={18} /> Legg til MVA-linje
             </button>
           )}
@@ -275,7 +306,7 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
           </div>
           {proposal.extraction?.total_amount_ore != null && proposal.extraction.total_amount_ore !== total && (
             <Notice kind="warn">
-              Totalen på kvitteringen var {formatOre(proposal.extraction.total_amount_ore)} kr.
+              Forslaget avviker fra beløpet KI leste. Kontroller originalen. Lest beløp {formatOre(proposal.extraction.total_amount_ore)} kr.
             </Notice>
           )}
 
@@ -290,14 +321,14 @@ function Review({ cid, proposal, accounts, vatCodes, orgForm }: {
               {ruleSupplier && (
                 <label className="check" style={{ padding: "0 15px" }}>
                   <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-                  <span>Husk for neste gang: bruk samme konto og MVA-kode for {ruleSupplier}. Du godkjenner fortsatt
+                  <span>Foreslå samme konto og MVA-kode neste gang for {ruleSupplier}. Du godkjenner fortsatt
                     hvert bilag selv.</span>
                 </label>
               )}
               <ErrorBox error={error} />
               <button className="primary block" disabled={!checked || busy || !token || problems.length > 0}
                 onClick={() => void post()}>
-                {busy ? <span className="spinner" /> : <CheckCircle2 size={20} />} Bokfør
+                {busy ? <span className="spinner" /> : <CheckCircle2 size={20} />} Bokfør {formatOre(total)} kr
               </button>
               {!rejecting ? (
                 <button type="button" className="ghost block" onClick={() => setRejecting(true)}>Ikke bokfør dette bilaget</button>
@@ -332,29 +363,33 @@ function MoneyInput({ id, ore, onChange }: { id: string; ore: number | null; onC
   );
 }
 
-function Original({ cid, documentId, mime }: { cid: string; documentId: string; mime: string }) {
+function Original({ cid, documentId, mime, onReady }: { cid: string; documentId: string; mime: string; onReady: (ready: boolean) => void }) {
   const { api } = useAuth();
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
+    let active = true;
     let objectUrl: string | null = null;
     api.documentBlob(cid, documentId).then(
       (blob) => {
+        if (!active) return;
         objectUrl = URL.createObjectURL(blob);
+        if (mime === "application/pdf" || mime === "image/heic") onReady(true);
         setUrl(objectUrl);
       },
       (e) => setError(e.message),
     );
     return () => {
+      active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [api, cid, documentId]);
+  }, [api, cid, documentId, mime, onReady]);
   if (error) return <ErrorBox error={error} />;
   if (!url) return <Loading />;
   if (mime === "application/pdf") return <object data={url} type="application/pdf" aria-label="Originalbilag (PDF)" />;
   if (mime === "image/heic")
     return <p><a href={url} download>Last ned originalen</a> (HEIC kan ikke vises i alle nettlesere).</p>;
-  return <img src={url} alt="Originalbilag" />;
+  return <img src={url} alt="Originalbilag" onLoad={() => onReady(true)} onError={() => setError("Bildet kunne ikke vises.")} />;
 }
 
 /** «Hvorfor?»: forklaringen på valgt konto og MVA-kode, på enkel norsk. */
@@ -442,8 +477,8 @@ function BankReview({ cid, proposal }: { cid: string; proposal: Proposal }) {
           <div className="ai-head">
             <span className="spark"><Sparkles size={20} /></span>
             <div className="grow">
-              <h2>Forslag fra <em>banken</em></h2>
-              <div className="muted small">Laget etter faste regler. Du bestemmer.</div>
+              <h2>Forslag fra <em>Bokbuzz</em></h2>
+              <div className="muted small">Basert på kontoutskriften. Du bestemmer.</div>
             </div>
           </div>
           {!open && <Notice>Dette forslaget er allerede behandlet.</Notice>}

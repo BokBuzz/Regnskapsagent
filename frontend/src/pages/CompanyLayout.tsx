@@ -79,7 +79,7 @@ function CompanyView() {
 
   const writer = ["owner", "accountant"].includes(company.role ?? "");
   const books = BOOKS.filter(item => {
-    if (item.path === "team") return writer;
+    if (item.path === "team" || item.path === "lonn") return writer;
     return true;
   });
   const shortcuts: MenuItem[] = writer ? [

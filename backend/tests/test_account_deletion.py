@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from conftest import add_member, auth, create_company
+from conftest import add_member, auth, create_company, post_manual, simple_draft
 from test_team import auth_email
 
 from bokbuzz.admin import process_deletions
@@ -56,3 +56,17 @@ def test_last_owner_still_protected_for_others(client, app_db, admin, user):
         raise AssertionError("skulle feilet")
     except Exception as e:  # noqa: BLE001
         assert "minst én eier" in str(e)
+
+
+def test_last_owner_must_arrange_access_before_account_deletion(client, app_db, admin, company, user):
+    post_manual(app_db, company, user, simple_draft())
+    h = auth_email(user, "eier@example.no")
+    body = {"confirm": True, "email": "eier@example.no"}
+    denied = client.post("/me/delete-account", headers=h, json=body)
+    assert denied.status_code == 409 and denied.json()["error"] == "last_owner_history"
+    assert not admin.execute("select 1 from bokbuzz.account_deletion_requests where user_id=%s", [user]).fetchone()
+    assert client.get(f"/companies/{company}/accounts", headers=h).status_code == 200
+    successor = uuid.uuid4()
+    add_member(admin, company, successor, "owner")
+    assert client.post("/me/delete-account", headers=h, json=body).status_code == 200
+    assert client.get(f"/companies/{company}/accounts", headers=auth(successor)).status_code == 200

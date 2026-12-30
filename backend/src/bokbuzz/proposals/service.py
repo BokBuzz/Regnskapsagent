@@ -102,11 +102,16 @@ def explain(ex: Extraction, accounts: dict[str, dict], vat_names: dict[str, str]
     return base[:1000]
 
 
-def build_draft(ex: Extraction, org_form: str = "ENK") -> VoucherDraft:
+def build_draft(ex: Extraction, org_form: str = "ENK", *, vat_registered: bool = True) -> VoucherDraft:
     assert ex.document_date is not None
     lines = [DraftLine(account=ln.account, amount_ore=ln.net_amount_ore, vat_code=ln.vat_code,
                        vat_amount_ore=ln.vat_amount_ore, description=ln.description[:300] or None)
              for ln in ex.lines]
+    if not vat_registered:
+        # Behold avlest avgift i uttrekket, men før hele kjøpet som kostnad, også på kreditnota.
+        lines = [DraftLine(account=ln.account, amount_ore=ln.net_amount_ore + ln.vat_amount_ore,
+                           vat_code="0", vat_amount_ore=0, description=ln.description[:300] or None)
+                 for ln in ex.lines]
     lines.append(DraftLine(account=payment_accounts(org_form)[ex.payment], amount_ore=-ex.total_amount_ore,
                            description=f"Betalt ({ex.payment})"))
     desc = " – ".join(p for p in [ex.supplier_name, ex.lines[0].description] if p) or "Bilag"
@@ -124,8 +129,12 @@ def generate_proposal(
         raise NotFound("Dokumentet finnes ikke")
     today = oslo_today()
     rv = rules_version(conn, company_id)
+    company = conn.execute("select org_form, modules, vat_registered from bokbuzz.companies where id = %s",
+                           [company_id]).fetchone()
+    registered = company["vat_registered"]
     input_hash = hashlib.sha256(
-        "|".join([doc["sha256"], PROMPT_VERSION, rv, router.default.name, router.escalation.name]).encode()
+        "|".join([doc["sha256"], PROMPT_VERSION, rv, str(registered),
+                  router.default.name, router.escalation.name]).encode()
     ).hexdigest()
     existing = conn.execute(
         "select * from bokbuzz.proposals where document_id = %s and input_hash = %s",
@@ -135,8 +144,6 @@ def generate_proposal(
         return existing
 
     content, mime = read_content(conn, storage, company_id, document_id)
-    company = conn.execute("select org_form, modules from bokbuzz.companies where id = %s",
-                           [company_id]).fetchone()
     account_rows = _accounts(conn, company_id, today)
     accounts = {a["number"]: a for a in account_rows}
     vat_list = conn.execute(
@@ -144,9 +151,9 @@ def generate_proposal(
         " where r.valid_from <= %s and (r.valid_to is null or r.valid_to >= %s) order by r.code",
         [today, today],
     ).fetchall()
-    request = ModelRequest(system=SYSTEM, prompt=build_prompt(account_rows, vat_list,
-                                                                org_form=company["org_form"],
-                                                                modules=company["modules"]), content=content,
+    prompt = build_prompt(account_rows, vat_list, org_form=company["org_form"],
+                          modules=company["modules"], vat_registered=registered)
+    request = ModelRequest(system=SYSTEM, prompt=prompt, content=content,
                            mime_type=mime, response_schema=response_schema())
 
     spent = month_spend_micro_usd(conn, company_id)
@@ -176,7 +183,10 @@ def generate_proposal(
     if ex is not None and not errors:
         ex, rule, notes = vendor_rules.apply(conn, company_id, ex, ex.document_date or today)
         warnings = [*warnings, *(Finding("vendor_rule_vat", n) for n in notes)]
-        draft = build_draft(ex, company["org_form"])
+        draft = build_draft(ex, company["org_form"], vat_registered=registered)
+        if not registered and any(ln.vat_amount_ore for ln in ex.lines):
+            warnings.append(Finding("no_vat_deduction", "Firmaet er ikke MVA-registrert. "
+                                    "Kontroller at hele kjøpet er ført uten fradrag."))
         try:
             expand_lines(conn, company_id, draft)
         except DomainError as exc:
@@ -188,6 +198,9 @@ def generate_proposal(
     if rule is not None and explanation:
         explanation = (f"Du har en regel for {rule['supplier_name']}: konto {rule['account']}"
                        f"{' og MVA-kode ' + rule['vat_code'] if rule['vat_code'] else ''}. " + explanation)[:1000]
+    if not registered and draft:
+        explanation = ("Selskapet er ikke MVA-registrert. Beløpet inkluderer hele avgiften. "
+                       "Kontoer i forslaget: " + ", ".join(ln.account for ln in draft.lines[:-1]))[:1000]
     row = conn.execute(
         "insert into bokbuzz.proposals (company_id, document_id, status, model, prompt_version, rules_version,"
         " input_hash, extraction, draft, draft_hash, validation_errors, warnings, escalated, usage, explanation)"
@@ -226,7 +239,8 @@ def extract_document_job(storage: DocumentStorage, router: ModelRouter, scanner:
         document_id = UUID(job["payload"]["document_id"])
         if not scan_document(conn, storage, scanner, company_id=job["company_id"], document_id=document_id):
             return
-        generate_proposal(conn, storage, router, company_id=job["company_id"], document_id=document_id)
+        if not job["payload"].get("scan_only"):
+            generate_proposal(conn, storage, router, company_id=job["company_id"], document_id=document_id)
 
     return handler
 
@@ -238,7 +252,7 @@ def scan_document(conn: Conn, storage: DocumentStorage, scanner: Scanner, *, com
                        " where company_id = %s and id = %s for update", [company_id, document_id]).fetchone()
     if not doc:
         raise NotFound("Dokumentet finnes ikke")
-    if doc["scan_status"] != "pending":
+    if doc["scan_status"] in ("clean", "infected"):
         return doc["scan_status"] != "infected"
     result = scanner.scan(storage.get(doc["storage_key"]))  # ScannerUnavailable: jobben prøves igjen
     status = "not_scanned" if result is None else "clean" if result.clean else "infected"

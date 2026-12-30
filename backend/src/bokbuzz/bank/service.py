@@ -24,7 +24,7 @@ from ..documents.storage import DocumentStorage
 from ..errors import Conflict, NotFound, ValidationFailed
 from ..ledger.models import DraftLine, VoucherDraft, content_hash
 from ..ledger.money import format_nok
-from ..ledger.service import POSTING_ROLES, expand_lines, require_role, rules_version
+from ..ledger.service import POSTING_ROLES, expand_lines, lock_books, require_role, rules_version
 from . import rules
 from .camt import CamtStatement, parse_camt053
 
@@ -267,6 +267,7 @@ def _invoice_payment_proposal(conn: Conn, company_id: UUID, tx: dict, rv: str) -
 def reconcile(conn: Conn, company_id: UUID) -> dict:
     """Foreslår koblinger og lager regelforslag. Idempotent: kan kjøres så ofte man vil."""
     conn.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"bank_reconcile:{company_id}"])
+    lock_books(conn, company_id)
     rv = rules_version(conn, company_id)
     matched = proposed = 0
     for tx in _open_transactions(conn, company_id):
@@ -306,6 +307,7 @@ def request_reconcile(conn: Conn, company_id: UUID, reason: str, key: str) -> No
 # ---------------------------------------------------------------------------
 def decide_match(conn: Conn, *, company_id: UUID, actor: UUID, match_id: UUID, accept: bool) -> dict:
     require_role(conn, company_id, actor, POSTING_ROLES)
+    lock_books(conn, company_id)
     row = conn.execute(
         "select * from bokbuzz.bank_matches where company_id = %s and id = %s for update", [company_id, match_id]
     ).fetchone()
@@ -313,6 +315,10 @@ def decide_match(conn: Conn, *, company_id: UUID, actor: UUID, match_id: UUID, a
         raise NotFound("Koblingen finnes ikke")
     if row["status"] != "suggested":
         raise Conflict("Koblingen er allerede behandlet", code="match_decided")
+    if accept and conn.execute(
+        "select 1 from bokbuzz.vouchers where company_id = %s and reverses_voucher_id = %s",
+        [company_id, row["voucher_id"]]).fetchone():
+        raise Conflict("Bilaget er reversert. Avvis koblingen og avstem på nytt.", code="reversed_voucher")
     status = "confirmed" if accept else "rejected"
     updated = conn.execute(
         "update bokbuzz.bank_matches set status = %s, decided_by = %s, decided_at = now() where id = %s"
@@ -340,18 +346,21 @@ def link_posted_proposal(conn: Conn, *, company_id: UUID, actor: UUID, proposal:
         [tx_id, voucher_id],
     ).fetchone()
     if not line:
-        return  # brukeren rettet bankkontoen eller beløpet; da avstemmes linjen på vanlig måte
+        if proposal.get("invoice_id"):
+            raise Conflict("Banklinjen stemmer ikke med fakturaen.", code="payment_changed")
+        return  # avstem øvrige endrede forslag på vanlig måte
     row = conn.execute(
         "insert into bokbuzz.bank_matches (company_id, transaction_id, voucher_id, line_no, status, method,"
         " explanation, decided_by, decided_at) values (%s, %s, %s, %s, 'confirmed', 'from_proposal', %s, %s, now())"
         " on conflict do nothing returning id",
         [company_id, tx_id, voucher_id, line["line_no"], "Bilaget ble laget fra denne banklinjen.", actor],
     ).fetchone()
-    if row:
-        audit.record(conn, company_id=company_id, actor=actor, event_type="bank.match_confirmed",
-                     entity_type="bank_match", entity_id=row["id"],
-                     payload={"transaction_id": str(tx_id), "voucher_id": str(voucher_id),
-                              "method": "from_proposal"})
+    if not row:
+        raise Conflict("Banklinjen er allerede koblet. Hent nye opplysninger.", code="bank_already_matched")
+    audit.record(conn, company_id=company_id, actor=actor, event_type="bank.match_confirmed",
+                 entity_type="bank_match", entity_id=row["id"],
+                 payload={"transaction_id": str(tx_id), "voucher_id": str(voucher_id),
+                          "method": "from_proposal"})
 
 
 # ---------------------------------------------------------------------------

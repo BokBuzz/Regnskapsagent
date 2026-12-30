@@ -27,11 +27,11 @@ export default function PayslipPage() {
             <span className="acc-no">{p.company.name} · org.nr {p.company.orgnr}</span>
             <h2>Lønnsslipp {p.period}</h2>
           </div>
-          {p.run.status !== "approved" && <StatusBadge>Utkast</StatusBadge>}
+          {p.run.status !== "approved" && <StatusBadge>{p.run.status === "reversed" ? "Reversert" : "Utkast"}</StatusBadge>}
         </div>
         <div>
           <strong>{ln.name}</strong>
-          <div className="muted">Utbetales {formatDate(p.run.pay_date)}</div>
+          <div className="muted">Lønnsdato {formatDate(p.run.pay_date)}</div>
         </div>
         <table>
           <tbody>
@@ -39,9 +39,8 @@ export default function PayslipPage() {
               ? `Timelønn ${(ln.hours_x100 / 100).toLocaleString("nb-NO")} t` : "Fastlønn", ln.base_ore)}
             {ln.bonus_ore > 0 && row("Tillegg", ln.bonus_ore)}
             {row("Bruttolønn", ln.gross_ore, true)}
-            {row(ln.tax_card_kind === "percent" ? `Forskuddstrekk ${ln.tax_percent} %`
-              : ln.tax_card_kind === "table" ? `Forskuddstrekk tabell ${ln.tax_table}` : "Forskuddstrekk", -ln.tax_ore)}
-            {row("Til utbetaling", ln.net_ore, true)}
+            {row("Forskuddstrekk", -ln.tax_ore)}
+            {row("Nettolønn", ln.net_ore, true)}
           </tbody>
         </table>
         <table>

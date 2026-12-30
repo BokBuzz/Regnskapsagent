@@ -11,7 +11,9 @@ import { Amount, ErrorBox, Loading, StatusBadge } from "./ui";
  * MVA-oppgjør for terminen: flytter terminens MVA fra 2700/2710 til oppgjørskontoen 2740,
  * slik at saldoen der er det som skal betales. Brukeren ser posteringene og bekrefter.
  */
-export function VatSettlementCard({ cid, year, term }: { cid: string; year: number; term: number }) {
+export function VatSettlementCard({ cid, year, term, canPost }: {
+  cid: string; year: number; term: number; canPost: boolean;
+}) {
   const { api } = useAuth();
   const toast = useToast();
   const { data: s, error, loading, reload } = useLoad(() => api.vatSettlement(cid, year, term), [api, cid, year, term]);
@@ -20,7 +22,7 @@ export function VatSettlementCard({ cid, year, term }: { cid: string; year: numb
   const [postError, setPostError] = useState<string | null>(null);
 
   async function post() {
-    if (!s?.content_hash) return;
+    if (!canPost || !confirmed || !s?.content_hash || s.status !== "ready") return;
     setBusy(true);
     setPostError(null);
     try {
@@ -68,6 +70,8 @@ export function VatSettlementCard({ cid, year, term }: { cid: string; year: numb
           {s.status === "posted" && s.voucher ? (
             <Link to={`/c/${cid}/bilag/${s.voucher.id}`} className="button ghost" style={{ alignSelf: "flex-start" }}>
               Se bilag {s.voucher.series}{s.voucher.number}</Link>
+          ) : !canPost ? (
+            <p className="muted small">En eier eller regnskapsfører kan bokføre oppgjøret.</p>
           ) : (
             <>
               <label className="check confirm">

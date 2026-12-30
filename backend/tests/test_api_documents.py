@@ -46,7 +46,9 @@ def test_invalid_orgnr_is_rejected(client, user):
     assert r.status_code == 422
 
 
-def test_upload_dedupes_same_file(client, company, user, storage):
+def test_upload_dedupes_same_file(client, company, user, storage, worker_db):
+    from test_virus_scan import FakeScanner, ScanResult, run
+
     files = {"file": ("kvittering.jpg", fake_jpeg("dup"), "image/jpeg")}
     first = client.post(f"/companies/{company}/documents", files=files, headers=auth(user))
     assert first.status_code == 201, first.text
@@ -55,6 +57,9 @@ def test_upload_dedupes_same_file(client, company, user, storage):
     assert second.json()["id"] == first.json()["id"]
     docs = client.get(f"/companies/{company}/documents", headers=auth(user)).json()
     assert len(docs) == 1
+    pending = client.get(f"/companies/{company}/documents/{first.json()['id']}/content", headers=auth(user))
+    assert pending.status_code == 409 and pending.json()["error"] == "scan_required"
+    run(worker_db, storage, FakeScanner(ScanResult(clean=True)), company)
     content = client.get(f"/companies/{company}/documents/{first.json()['id']}/content", headers=auth(user))
     assert content.content == fake_jpeg("dup")
 
